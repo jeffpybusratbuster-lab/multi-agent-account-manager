@@ -4587,6 +4587,10 @@ struct InnerState {
   group_channel_last_account: HashMap<(String, ProviderId), AccountKey>,
   #[cfg_attr(not(desktop), allow(dead_code))]
   stopped_group_chains: HashSet<String>,
+  /// Relay chains currently running, keyed by (group_id, user_msg_id, hop).
+  /// Stops the same hop being dispatched twice at once (duplicate prompts).
+  #[cfg_attr(not(desktop), allow(dead_code))]
+  in_flight_a2a_chains: HashSet<(String, String, u8)>,
   #[cfg_attr(not(desktop), allow(dead_code))]
   account_last_assigned_ms: HashMap<AccountKey, u64>,
   #[cfg_attr(not(desktop), allow(dead_code))]
@@ -5087,6 +5091,7 @@ impl SessionManager {
         group_member_locks: HashMap::new(),
         group_channel_last_account: HashMap::new(),
         stopped_group_chains: HashSet::new(),
+        in_flight_a2a_chains: HashSet::new(),
         account_last_assigned_ms: HashMap::new(),
         account_cooldown_until_ms: HashMap::new(),
         account_page_errors: HashMap::new(),
@@ -22708,6 +22713,11 @@ impl SessionManager {
     Ok(ResolvedMemberTransport::WebView { key: key.clone() })
   }
 
+  /// Collapse whitespace and lowercase, for history dedup keys only (never shown).
+  fn normalize_history_text(raw: &str) -> String {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+  }
+
   fn sanitize_history_assistant_text(raw: &str) -> Option<String> {
     let mut s = raw.trim();
     if s.is_empty() {
@@ -23064,6 +23074,16 @@ impl SessionManager {
         cutoff = cutoff.min(user_pos);
       }
     }
+    // [Previous Context] is built from stored replies. In free-chat relay
+    // rounds the same member can answer again with near-identical text, and
+    // a hop dispatched twice stores the same reply under two message ids,
+    // so without dedup the same line piles up hop after hop (2x, then 4x).
+    // Keep only the newest copy of each (speaker + text), and never repeat
+    // text the current question already quotes in full (the relay prompt
+    // quotes the previous reply as the current question).
+    let question_norm = Self::normalize_history_text(&clean_question);
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut seen_texts: HashSet<String> = HashSet::new();
     let history_lines = group.messages[..cutoff]
       .iter()
       .rev()
@@ -23075,7 +23095,7 @@ impl SessionManager {
           if snip.is_empty() {
             None
           } else {
-            Some(format!("- Question: {snip}"))
+            Some((m.id.clone(), "Question".to_string(), snip))
           }
         } else {
           let snip = Self::sanitize_history_assistant_text(&m.content)?;
@@ -23089,9 +23109,24 @@ impl SessionManager {
           } else {
             format!("Reference ({raw_speaker})")
           };
-          Some(format!("- {label}: {snip}"))
+          Some((m.id.clone(), label, snip))
         }
       })
+      .filter(|(id, label, snip)| {
+        if !seen_ids.insert(id.clone()) {
+          return false;
+        }
+        let key = format!("{}|{}", label, Self::normalize_history_text(snip));
+        if !seen_texts.insert(key) {
+          return false;
+        }
+        let snip_norm = Self::normalize_history_text(snip);
+        if snip_norm.chars().count() >= 12 && question_norm.contains(&snip_norm) {
+          return false;
+        }
+        true
+      })
+      .map(|(_, label, snip)| format!("- {label}: {snip}"))
       .take(10)
       .collect::<Vec<_>>()
       .into_iter()
@@ -24907,6 +24942,48 @@ impl SessionManager {
     visited: Vec<AccountKey>,
   ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     Box::pin(async move {
+      // In-flight guard: the same (group, user message, hop) must never run
+      // two chains at once. A double dispatch used to deliver the same relay
+      // prompt two or three times within seconds and store the same reply
+      // under several message ids, which then piled up in [Previous Context].
+      let chain_key = (group_id.clone(), user_msg_id.clone(), hop_depth);
+      let already_running = {
+        let mut locked = self.inner.lock().await;
+        !locked.in_flight_a2a_chains.insert(chain_key.clone())
+      };
+      if already_running {
+        return;
+      }
+      Arc::clone(&self)
+        .run_group_a2a_chain_inner(
+          app,
+          group_id,
+          member_key,
+          msg_id,
+          user_msg_id,
+          raw_user_content,
+          hop_depth,
+          visited,
+        )
+        .await;
+      let mut locked = self.inner.lock().await;
+      locked.in_flight_a2a_chains.remove(&chain_key);
+    })
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  fn run_group_a2a_chain_inner(
+    self: Arc<Self>,
+    app: AppHandle,
+    group_id: String,
+    member_key: AccountKey,
+    msg_id: String,
+    user_msg_id: String,
+    raw_user_content: String,
+    hop_depth: u8,
+    visited: Vec<AccountKey>,
+  ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+    Box::pin(async move {
     // Stop flag (set by stop_group_chain): terminate immediately and consume
     // the flag so a later chain is not affected.
     {
@@ -25647,6 +25724,142 @@ mod tests {
       .unwrap();
     assert!(p5_muse.contains("- Reference (资深架构-大明): 建议保持上限 2 并发以控制内存"));
     assert!(p5_muse.contains("- Reference (离职成员-旧名): 历史保留正文内容"));
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+  }
+
+  // v2.2 regression: the same relay reply used to pile up in [Previous
+  // Context] (2x, then 4x) when a hop was dispatched twice or when
+  // free-chat rounds repeated the same short answer.
+  #[cfg(desktop)]
+  #[tokio::test]
+  async fn group_turn_prompt_dedupes_repeated_relay_history() {
+    let temp_dir = std::env::temp_dir().join(format!("maam-group-dedup-test-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let store_path = temp_dir.join("accounts.json");
+
+    let sopo_uuid = "00000000-0000-4000-8000-000000000301";
+    let miu_uuid = "00000000-0000-4000-8000-000000000302";
+    let aera_uuid = "00000000-0000-4000-8000-000000000303";
+    let mut sopo_acc = make_test_account(ProviderId::muse(), sopo_uuid, "Sopo");
+    sopo_acc.auth_state = AuthState::Authenticated;
+    let mut miu_acc = make_test_account(ProviderId::muse(), miu_uuid, "Miu");
+    miu_acc.auth_state = AuthState::Authenticated;
+    let mut aera_acc = make_test_account(ProviderId::muse(), aera_uuid, "Ae-ra");
+    aera_acc.auth_state = AuthState::Authenticated;
+
+    let ks = AccountKey { provider_id: ProviderId::muse(), uuid: sopo_uuid.to_string() };
+    let km = AccountKey { provider_id: ProviderId::muse(), uuid: miu_uuid.to_string() };
+    let ka = AccountKey { provider_id: ProviderId::muse(), uuid: aera_uuid.to_string() };
+
+    let reply = "Siap, paham. Aku kerjain ONE PELLET (4 part), kanvas 3:4 1080x1440, video 16:9 di-crop tengah jadi 1:1, tiap part 3-4 menit, frame pertama wajib udah ada tikusnya, adegan paling seru di awal, tone agak kebiruan, terus upload ke folder Edit.";
+    let msg = |id: &str, sender: AccountKey, alias: &str, content: &str, created: u64, status: GroupReplyStatus| GroupChatMessage {
+      id: id.to_string(),
+      role: "assistant".to_string(),
+      sender: Some(sender),
+      sender_name: alias.to_string(),
+      content: content.to_string(),
+      created_at_ms: created,
+      status,
+      targets: Vec::new(),
+      error: None,
+      stage_label: None,
+      hop_depth: 0,
+      auto_routed_channel: None,
+      media: Vec::new(),
+      pending_approval: None,
+      remote_id: None,
+    };
+
+    let group_id = "grp-dedup-1".to_string();
+    let group = GroupChatRecord {
+      id: group_id.clone(),
+      name: "Edit rat".to_string(),
+      members: vec![ka.clone(), km.clone(), ks.clone()],
+      created_at_ms: 100,
+      shared_context: String::new(),
+      shared_skills: Vec::new(),
+      member_roles: Vec::new(),
+      workflow_mode: GroupWorkflowMode::A2aRelay,
+      max_relay_hops: 3,
+      thread_bindings: Vec::new(),
+      free_chat: true,
+      moderator: None,
+      messages: vec![
+        GroupChatMessage {
+          id: "msg-u-1".to_string(),
+          role: "user".to_string(),
+          sender: None,
+          sender_name: "Saya".to_string(),
+          content: "Absen, batch 34 lagi jalan".to_string(),
+          created_at_ms: 100,
+          status: GroupReplyStatus::Done,
+          targets: vec![ka.clone(), km.clone(), ks.clone()],
+          error: None,
+          stage_label: None,
+          hop_depth: 0,
+          auto_routed_channel: None,
+          media: Vec::new(),
+          pending_approval: None,
+          remote_id: None,
+        },
+        msg("msg-a-1", ks.clone(), "Sopo", reply, 101, GroupReplyStatus::Done),
+        // Same reply stored again under a new id (hop dispatched twice).
+        msg("msg-a-2", ks.clone(), "Sopo", reply, 102, GroupReplyStatus::Done),
+        // Same text from another speaker (repeated round): kept once.
+        msg("msg-a-3", km.clone(), "Miu", reply, 103, GroupReplyStatus::Done),
+        msg("msg-a-4", ka.clone(), "Ae-ra", "", 104, GroupReplyStatus::Queued),
+      ],
+    };
+    let initial = AccountsStoreFile {
+      version: crate::storage::STORE_VERSION,
+      accounts: vec![sopo_acc, miu_acc, aera_acc],
+      last_committed: None,
+      pending_cleanup: Vec::new(),
+      group_chats: vec![group],
+      external_agents: Vec::new(),
+      cue_direct_chats: Vec::new(),
+      proxy_pools: Vec::new(),
+      custom_providers: Vec::new(),
+      prompt_templates: Vec::new(),
+      settings: AppSettings::default(),
+    };
+    save_store_atomic(&store_path, &initial).unwrap();
+    let mgr = SessionManager::new(temp_dir.clone());
+
+    // Relay prompt quoting another member: history keeps one line per speaker.
+    let (_, _, p1, _) = mgr
+      .build_turn_prompt_for_member(
+        &group_id,
+        &ka,
+        11,
+        "msg-a-4",
+        "msg-u-1",
+        "Please relay-respond to the previous hop's collaboration result from 「Jarwo」:\nAntrean dibagi biar nggak tabrakan.",
+        Some("A2A Relay Hop 4"),
+        4,
+      )
+      .await
+      .unwrap();
+    assert_eq!(p1.matches("Siap, paham").count(), 2);
+
+    // Relay prompt quoting Sopo's own reply: history must not repeat it,
+    // the quoted text appears only in [Current Question].
+    let (_, _, p2, _) = mgr
+      .build_turn_prompt_for_member(
+        &group_id,
+        &ka,
+        11,
+        "msg-a-4",
+        "msg-u-1",
+        &format!("Please relay-respond to the previous hop's collaboration result from 「Sopo」:\n{reply}"),
+        Some("A2A Relay Hop 4"),
+        4,
+      )
+      .await
+      .unwrap();
+    assert_eq!(p2.matches("Siap, paham").count(), 1);
+    assert!(!p2.contains("[Previous Context]"));
 
     let _ = std::fs::remove_dir_all(&temp_dir);
   }
