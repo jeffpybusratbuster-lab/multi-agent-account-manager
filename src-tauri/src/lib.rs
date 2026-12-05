@@ -709,19 +709,32 @@ async fn set_app_language(
   if webview.label() != "manager" {
     return Err("Only the account manager can change the app language".to_string());
   }
-  let english = match language.as_str() {
-    "en" => true,
-    "zh-CN" => false,
+  // "id" (Indonesian) uses English for the native mobile strings (the
+  // plugin only knows English/Chinese) and Indonesian tray text on desktop.
+  // "zh-CN" stays accepted for old saved preferences.
+  let (english, tray_texts) = match language.as_str() {
+    "en" => (
+      true,
+      ("Show / Hide Window", "Quit MusK", "MusK · AI Account Manager"),
+    ),
+    "id" => (
+      true,
+      (
+        "Tampilkan / Sembunyikan Jendela",
+        "Keluar MusK",
+        "MusK · AI Account Manager",
+      ),
+    ),
+    "zh-CN" => (
+      false,
+      ("显示 / 隐藏窗口", "退出叠号", "叠号 · AI 助手账号切换器"),
+    ),
     _ => return Err("Unsupported app language".to_string()),
   };
 
   #[cfg(desktop)]
   {
-    let (toggle, quit, tooltip) = if english {
-      ("Show / Hide Window", "Quit 叠号", "叠号 · AI Account Manager")
-    } else {
-      ("显示 / 隐藏窗口", "退出叠号", "叠号 · AI 助手账号切换器")
-    };
+    let (toggle, quit, tooltip) = tray_texts;
     let items = app.state::<TrayItems>();
     items.toggle.set_text(toggle).map_err(|err| err.to_string())?;
     items.quit.set_text(quit).map_err(|err| err.to_string())?;
@@ -1552,6 +1565,47 @@ async fn update_group_workflow(
 }
 
 #[tauri::command]
+async fn update_group_a2a_options(
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  group_id: String,
+  free_chat: bool,
+  moderator: Option<AccountKey>,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager page can change A2A options".to_string());
+  }
+  mgr
+    .update_group_a2a_options(group_id, free_chat, moderator)
+    .await
+}
+
+#[tauri::command]
+async fn stop_group_chain(
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  group_id: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager page can stop a group chain".to_string());
+  }
+  mgr.stop_group_chain(group_id).await
+}
+
+#[tauri::command]
+async fn summarize_group_discussion(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  group_id: String,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager page can summarize a group discussion".to_string());
+  }
+  mgr.summarize_group_discussion(&app, group_id).await
+}
+
+#[tauri::command]
 async fn reset_group_thread_binding(
   mgr: State<'_, Arc<SessionManager>>,
   webview: tauri::Webview,
@@ -2002,6 +2056,9 @@ pub fn run() {
       upsert_external_agent,
       delete_external_agent,
       update_group_workflow,
+      update_group_a2a_options,
+      stop_group_chain,
+      summarize_group_discussion,
       reset_group_thread_binding,
       get_site_adapters,
       save_site_adapter_overrides,

@@ -390,9 +390,9 @@ pub struct GroupMemberRole {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GroupWorkflowMode {
-  #[default]
   Parallel,
   Review,
+  #[default]
   A2aRelay,
 }
 
@@ -542,6 +542,10 @@ pub struct GroupChatRecord {
   pub max_relay_hops: u8,
   #[serde(default)]
   pub thread_bindings: Vec<GroupThreadBinding>,
+  #[serde(default)]
+  pub free_chat: bool,
+  #[serde(default)]
+  pub moderator: Option<AccountKey>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1729,6 +1733,8 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
         workflow_mode,
         max_relay_hops,
         thread_bindings,
+        free_chat: false,
+        moderator: None,
       });
     }
   }
