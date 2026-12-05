@@ -10270,3 +10270,36 @@ body.wx-col-resizing * {
   color: #f87171;
   background: rgba(239, 68, 68, 0.16);
 }
+
+/* Group settings in the create/edit dialog (MusK v2.1). */
+.group-modal-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.group-modal-settings-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.group-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.group-setting-label {
+  min-width: 64px;
+  color: var(--text-sub);
+}
+
+.group-setting-row .modal-select {
+  flex: 1;
+  min-width: 0;
+}

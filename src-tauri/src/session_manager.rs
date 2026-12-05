@@ -20597,6 +20597,9 @@ impl SessionManager {
     app: &AppHandle,
     name: String,
     members: Vec<AccountKey>,
+    workflow_mode: Option<GroupWorkflowMode>,
+    free_chat: Option<bool>,
+    moderator: Option<AccountKey>,
   ) -> Result<ManagerSnapshot, String> {
     let clean_name = name.trim();
     if clean_name.is_empty() {
@@ -20610,6 +20613,13 @@ impl SessionManager {
     let (snap, final_name) = {
       let mut locked = self.inner.lock().await;
       let valid_members = Self::normalize_group_members(&locked, members, None)?;
+      // MusK v2.1: group settings are chosen at creation time. A moderator
+      // must be one of the members being added.
+      if let Some(ref mod_key) = moderator {
+        if !valid_members.contains(mod_key) {
+          return Err("The moderator must be a member of this group".to_string());
+        }
+      }
       let record = GroupChatRecord {
         id: Uuid::new_v4().hyphenated().to_string(),
         name: clean_name.to_string(),
@@ -20619,11 +20629,11 @@ impl SessionManager {
         shared_context: String::new(),
         shared_skills: Vec::new(),
         member_roles: Vec::new(),
-        workflow_mode: GroupWorkflowMode::A2aRelay,
+        workflow_mode: workflow_mode.unwrap_or_default(),
         max_relay_hops: 2,
         thread_bindings: Vec::new(),
-        free_chat: false,
-        moderator: None,
+        free_chat: free_chat.unwrap_or(false),
+        moderator,
       };
       let new_id = record.id.clone();
       locked.store.group_chats.push(record);
@@ -20651,6 +20661,9 @@ impl SessionManager {
     group_id: String,
     name: String,
     members: Vec<AccountKey>,
+    workflow_mode: Option<GroupWorkflowMode>,
+    free_chat: Option<bool>,
+    moderator: Option<Option<AccountKey>>,
   ) -> Result<ManagerSnapshot, String> {
     let clean_name = name.trim();
     if clean_name.is_empty() {
@@ -20675,8 +20688,33 @@ impl SessionManager {
       let prev_name = locked.store.group_chats[idx].name.clone();
       let prev_roles = locked.store.group_chats[idx].member_roles.clone();
       let prev_bindings = locked.store.group_chats[idx].thread_bindings.clone();
+      // MusK v2.1: group settings travel with the edit dialog. An explicit
+      // moderator of None clears it; an omitted one keeps the stored value
+      // (and a stored moderator dropped from the member list is cleared).
+      let prev_workflow_mode = locked.store.group_chats[idx].workflow_mode;
+      let prev_free_chat = locked.store.group_chats[idx].free_chat;
+      let prev_moderator = locked.store.group_chats[idx].moderator.clone();
+      let new_workflow_mode = workflow_mode.unwrap_or(prev_workflow_mode);
+      let new_free_chat = free_chat.unwrap_or(prev_free_chat);
+      let new_moderator = match moderator {
+        Some(m) => {
+          if let Some(ref mod_key) = m {
+            if !valid_members.contains(mod_key) {
+              return Err("The moderator must be a member of this group".to_string());
+            }
+          }
+          m
+        }
+        None => match prev_moderator.clone() {
+          Some(ref k) if !valid_members.contains(k) => None,
+          other => other,
+        },
+      };
       locked.store.group_chats[idx].name = clean_name.to_string();
       locked.store.group_chats[idx].members = valid_members.clone();
+      locked.store.group_chats[idx].workflow_mode = new_workflow_mode;
+      locked.store.group_chats[idx].free_chat = new_free_chat;
+      locked.store.group_chats[idx].moderator = new_moderator;
       locked.store.group_chats[idx]
         .member_roles
         .retain(|mr| valid_members.contains(&mr.member));
@@ -20688,6 +20726,9 @@ impl SessionManager {
         locked.store.group_chats[idx].members = existing_members;
         locked.store.group_chats[idx].member_roles = prev_roles;
         locked.store.group_chats[idx].thread_bindings = prev_bindings;
+        locked.store.group_chats[idx].workflow_mode = prev_workflow_mode;
+        locked.store.group_chats[idx].free_chat = prev_free_chat;
+        locked.store.group_chats[idx].moderator = prev_moderator;
         return Err(err);
       }
 

@@ -200,6 +200,11 @@ type ModalMode =
       group?: GroupChatRecord;
       nameDraft: string;
       selectedMembers: AccountKey[];
+      // MusK v2.1: group settings chosen at creation time (and editable
+      // later via the same dialog): workflow mode, free chat, moderator.
+      workflowModeDraft: GroupWorkflowMode;
+      freeChatDraft: boolean;
+      moderatorDraft: AccountKey | null;
       error?: string;
       saving?: boolean;
     }
@@ -1024,6 +1029,10 @@ let snapshot: ManagerSnapshot | null = null;
 let modal: ModalMode = { kind: "none" };
 let optimisticSwitching: AccountKey | null = null;
 let busy = false;
+// MusK v2.1: set while a backend state change arrived while a <select>
+// (e.g. the moderator picker) had focus and the render was deferred;
+// cleared by the focusout flush below.
+let deferredSelectRenderPending = false;
 let viewMode: "provider" | "groups" = "provider";
 let mobileGroupListOpen = false;
 type MobileTab = "messages" | "contacts" | "me";
@@ -5133,6 +5142,35 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="group-member-picker">
             ${pickerContent || `<div class="group-picker-empty">${tHtml("当前没有可用成员，可登录网页或点击右上角添加 API / CLI")}</div>`}
           </div>
+          <div class="group-modal-settings">
+            <div class="group-modal-settings-title">${tHtml("群聊设置")}</div>
+            <div class="group-setting-row">
+              <span class="group-setting-label">${tHtml("模式")}</span>
+              <div class="workflow-mode-group">
+                <button class="workflow-mode-btn ${gModal.workflowModeDraft === "parallel" ? "active" : ""}" data-modal-workflow-mode="parallel" type="button" ${saving ? "disabled" : ""}>${tHtml("并行")}</button>
+                <button class="workflow-mode-btn ${gModal.workflowModeDraft === "review" ? "active" : ""}" data-modal-workflow-mode="review" type="button" ${saving ? "disabled" : ""}>${tHtml("评审")}</button>
+                <button class="workflow-mode-btn ${gModal.workflowModeDraft === "a2a_relay" ? "active" : ""}" data-modal-workflow-mode="a2a_relay" type="button" ${saving ? "disabled" : ""}>${tHtml("接力")}</button>
+              </div>
+            </div>
+            <label class="group-setting-row" title="${tHtml("自由聊天")}">
+              <input id="modal-group-free-chat-toggle" type="checkbox" ${gModal.freeChatDraft ? "checked" : ""} ${saving ? "disabled" : ""} />
+              <span>${tHtml("自由聊天")}</span>
+            </label>
+            <label class="group-setting-row" title="${tHtml("选择主持人")}">
+              <span>${tHtml("主持人")}</span>
+              <select id="modal-group-moderator-select" class="modal-input modal-select" ${saving ? "disabled" : ""}>
+                <option value="" ${gModal.moderatorDraft ? "" : "selected"}>${tHtml("无")}</option>
+                ${gModal.selectedMembers
+                  .map((m) => {
+                    const meta = resolveMemberMeta(state, m);
+                    const selected =
+                      gModal.moderatorDraft && sameAccountKey(gModal.moderatorDraft, m) ? " selected" : "";
+                    return `<option value="${escapeHtml(JSON.stringify(m))}"${selected}>${escapeHtml(meta.alias)}</option>`;
+                  })
+                  .join("")}
+              </select>
+            </label>
+          </div>
           <div id="modal-group-hint" class="modal-hint">${escapeHtml(hintText)}</div>
           ${gModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(gModal.error)}</div>` : ""}
           <div class="modal-footer">
@@ -8010,6 +8048,9 @@ async function openCreateGroupModal(state: ManagerSnapshot): Promise<void> {
     kind: "group",
     nameDraft: t("群聊 {0}", state.groupChats.length + 1),
     selectedMembers: [],
+    workflowModeDraft: "a2a_relay",
+    freeChatDraft: false,
+    moderatorDraft: null,
   });
 }
 
@@ -8019,6 +8060,9 @@ async function openEditGroupModal(group: GroupChatRecord): Promise<void> {
     group,
     nameDraft: group.name,
     selectedMembers: group.members.map((m) => ({ providerId: m.providerId, uuid: m.uuid })),
+    workflowModeDraft: group.workflowMode ?? "a2a_relay",
+    freeChatDraft: group.freeChat ?? false,
+    moderatorDraft: group.moderator ? { providerId: group.moderator.providerId, uuid: group.moderator.uuid } : null,
   });
 }
 
@@ -8947,6 +8991,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                   ${canPinRound ? `<button id="group-pin-round-btn" class="btn knowledge-btn" type="button">${ICON_PIN}<span>${tHtml("沉淀结论")}</span></button>` : ""}
                   <button id="group-knowledge-btn" class="btn knowledge-btn" type="button">${tHtml("知识库{0}", knowledgeCount > 0 ? `<span class="count-badge">${knowledgeCount}</span>` : "")}</button>
                   <button id="group-edit-members-btn" class="btn" type="button">${tHtml("编辑成员")}</button>
+                  <button id="group-settings-btn" class="btn" type="button">${tHtml("群聊设置")}</button>
                   <button id="group-summarize-btn" class="btn" type="button" ${activeGroup.messages.length === 0 || summarizingGroupId === activeGroup.id ? "disabled" : ""}>${summarizingGroupId === activeGroup.id ? tHtml("正在总结…") : tHtml("总结讨论")}</button>
                   <button id="group-export-md-btn" class="btn" type="button" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("导出")}</button>
                   <button id="group-clear-msgs-btn" class="btn" type="button" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("清空")}</button>
@@ -10039,6 +10084,16 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   });
 
+  // MusK v2.1: group settings stay editable from the "..." (three-dot) menu.
+  document.querySelector("#group-settings-btn")?.addEventListener("click", async () => {
+    const activeGroup = state.activeGroupId
+      ? state.groupChats.find((g) => g.id === state.activeGroupId)
+      : undefined;
+    if (activeGroup) {
+      await openEditGroupModal(activeGroup);
+    }
+  });
+
   document.querySelector("#group-clear-msgs-btn")?.addEventListener("click", async () => {
     if (!state.activeGroupId) return;
     await callCommand("clear_group_messages", { groupId: state.activeGroupId });
@@ -10201,39 +10256,64 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
-  // MusK v2: A2A group options — free-chat toggle, moderator picker, stop.
-  document.querySelector("#group-free-chat-toggle")?.addEventListener("change", async (event) => {
-    if (modal.kind !== "none" || !state.activeGroupId) return;
-    const activeGroup = state.groupChats.find((g) => g.id === state.activeGroupId);
-    if (!activeGroup) return;
-    const freeChat = (event.currentTarget as HTMLInputElement).checked;
-    await callCommand("update_group_a2a_options", {
-      groupId: activeGroup.id,
-      freeChat,
-      moderator: activeGroup.moderator ?? null,
+  // MusK v2.1: A2A group options — free-chat toggle, moderator picker, stop.
+  // Root cause of the "moderator doesn't save" bug on Android: the save
+  // path itself is correct, but the pick is lost silently before it ever
+  // reaches the backend — either a full re-render destroys the <select>
+  // while its native picker is open (see the SELECT guard in the
+  // manager-state-changed listener), or callCommand drops the command
+  // while another command is in flight (`busy`) with no feedback, and the
+  // next render then snaps the control back to the old value. Defenses:
+  // bind every copy of the controls, retry once after a short delay, and
+  // surface a notice instead of failing silently so the control shows the
+  // truly saved value.
+  const saveGroupA2aOptions = async (
+    groupId: string,
+    freeChat: boolean,
+    moderator: AccountKey | null
+  ): Promise<boolean> => {
+    const payload = { groupId, freeChat, moderator };
+    if (await callCommand("update_group_a2a_options", payload)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return callCommand("update_group_a2a_options", payload);
+  };
+  const showA2aOptionsSaveFailed = (): void => {
+    if (snapshot) {
+      snapshot = { ...snapshot, notice: t("设置未保存，请重试") };
+    }
+    render();
+  };
+
+  document.querySelectorAll("#group-free-chat-toggle").forEach((el) => {
+    el.addEventListener("change", async (event) => {
+      if (modal.kind !== "none" || !state.activeGroupId) return;
+      const activeGroup = state.groupChats.find((g) => g.id === state.activeGroupId);
+      if (!activeGroup) return;
+      const freeChat = (event.currentTarget as HTMLInputElement).checked;
+      const saved = await saveGroupA2aOptions(activeGroup.id, freeChat, activeGroup.moderator ?? null);
+      if (!saved) showA2aOptionsSaveFailed();
     });
   });
 
-  document.querySelector("#group-moderator-select")?.addEventListener("change", async (event) => {
-    if (modal.kind !== "none" || !state.activeGroupId) return;
-    const activeGroup = state.groupChats.find((g) => g.id === state.activeGroupId);
-    if (!activeGroup) return;
-    const raw = (event.currentTarget as HTMLSelectElement).value;
-    let moderator: AccountKey | null = null;
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw) as AccountKey;
-        if (parsed && typeof parsed.providerId === "string" && typeof parsed.uuid === "string") {
-          moderator = { providerId: parsed.providerId, uuid: parsed.uuid };
+  document.querySelectorAll("#group-moderator-select").forEach((el) => {
+    el.addEventListener("change", async (event) => {
+      if (modal.kind !== "none" || !state.activeGroupId) return;
+      const activeGroup = state.groupChats.find((g) => g.id === state.activeGroupId);
+      if (!activeGroup) return;
+      const raw = (event.currentTarget as HTMLSelectElement).value;
+      let moderator: AccountKey | null = null;
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as AccountKey;
+          if (parsed && typeof parsed.providerId === "string" && typeof parsed.uuid === "string") {
+            moderator = { providerId: parsed.providerId, uuid: parsed.uuid };
+          }
+        } catch {
+          moderator = null;
         }
-      } catch {
-        moderator = null;
       }
-    }
-    await callCommand("update_group_a2a_options", {
-      groupId: activeGroup.id,
-      freeChat: activeGroup.freeChat ?? false,
-      moderator,
+      const saved = await saveGroupA2aOptions(activeGroup.id, activeGroup.freeChat ?? false, moderator);
+      if (!saved) showA2aOptionsSaveFailed();
     });
   });
 
@@ -13555,6 +13635,34 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   });
 
+  // MusK v2.1: keep the create/edit dialog's moderator picker in sync with
+  // the picked members. The dialog updates in place (no full re-render)
+  // so the name input never loses focus while picking members.
+  const syncModalModeratorSelect = (): void => {
+    if (modal.kind !== "group") return;
+    const select = document.querySelector<HTMLSelectElement>("#modal-group-moderator-select");
+    if (!select) return;
+    const current = modal.moderatorDraft;
+    if (
+      current &&
+      !modal.selectedMembers.some((m) => m.providerId === current.providerId && m.uuid === current.uuid)
+    ) {
+      modal.moderatorDraft = null;
+    }
+    // Capture the draft in a local: narrowing of the module-level `modal`
+    // does not survive into the nested .map() callback below.
+    const draft = modal.moderatorDraft;
+    select.innerHTML =
+      `<option value="" ${draft ? "" : "selected"}>${escapeHtml(t("无"))}</option>` +
+      modal.selectedMembers
+        .map((m) => {
+          const meta = resolveMemberMeta(state, m);
+          const selected = draft && sameAccountKey(draft, m) ? " selected" : "";
+          return `<option value="${escapeHtml(JSON.stringify(m))}"${selected}>${escapeHtml(meta.alias)}</option>`;
+        })
+        .join("");
+  };
+
   document.querySelectorAll<HTMLButtonElement>("[data-toggle-group-member]").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (modal.kind !== "group" || modal.saving) return;
@@ -13600,8 +13708,44 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (confirmBtn) {
         confirmBtn.disabled = modal.selectedMembers.length === 0;
       }
+      syncModalModeratorSelect();
       document.querySelector("#modal-error-box")?.remove();
     });
+  });
+
+  // MusK v2.1: group settings in the create/edit dialog.
+  document.querySelectorAll<HTMLButtonElement>("[data-modal-workflow-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "group" || modal.saving) return;
+      const mode = btn.dataset.modalWorkflowMode as GroupWorkflowMode | undefined;
+      if (mode !== "parallel" && mode !== "review" && mode !== "a2a_relay") return;
+      modal.workflowModeDraft = mode;
+      document.querySelectorAll("[data-modal-workflow-mode]").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
+    });
+  });
+
+  document.querySelector("#modal-group-free-chat-toggle")?.addEventListener("change", (event) => {
+    if (modal.kind !== "group" || modal.saving) return;
+    modal.freeChatDraft = (event.currentTarget as HTMLInputElement).checked;
+  });
+
+  document.querySelector("#modal-group-moderator-select")?.addEventListener("change", (event) => {
+    if (modal.kind !== "group" || modal.saving) return;
+    const raw = (event.currentTarget as HTMLSelectElement).value;
+    let moderator: AccountKey | null = null;
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as AccountKey;
+        if (parsed && typeof parsed.providerId === "string" && typeof parsed.uuid === "string") {
+          moderator = { providerId: parsed.providerId, uuid: parsed.uuid };
+        }
+      } catch {
+        moderator = null;
+      }
+    }
+    modal.moderatorDraft = moderator;
   });
 
   const commitKnowledgeSkillDraft = (
@@ -14252,12 +14396,18 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
             groupId: currentModal.group.id,
             name: currentModal.nameDraft.trim(),
             members: currentModal.selectedMembers,
+            workflowMode: currentModal.workflowModeDraft,
+            freeChat: currentModal.freeChatDraft,
+            moderator: currentModal.moderatorDraft,
           });
         } else {
           viewMode = "groups";
           saved = await callCommand("create_group_chat", {
             name: currentModal.nameDraft.trim(),
             members: currentModal.selectedMembers,
+            workflowMode: currentModal.workflowModeDraft,
+            freeChat: currentModal.freeChatDraft,
+            moderator: currentModal.moderatorDraft,
           });
         }
       } finally {
@@ -14757,6 +14907,21 @@ async function bootstrap(): Promise<void> {
       }
       return;
     }
+    // MusK v2.1: a full render rebuilds the DOM. On Android a <select>
+    // keeps focus while its native picker is open; re-rendering then
+    // destroys the element and the user's pick is lost without any change
+    // event (this is what made the moderator picker "not save"). Defer the
+    // render until the select loses focus — the snapshot is still updated,
+    // so nothing is lost, and the focusout flush below re-renders.
+    if (document.activeElement?.tagName === "SELECT") {
+      snapshot = nextSnapshot;
+      syncViewModeFromSnapshot(snapshot);
+      if (snapshot.activeAccount || !snapshot.switchingAccount) {
+        optimisticSwitching = null;
+      }
+      deferredSelectRenderPending = true;
+      return;
+    }
     saveScrollPosition();
     snapshot = nextSnapshot;
     syncAndroidDocumentZoom(clampUiZoomPercent(snapshot.settings.uiZoomPercent));
@@ -14766,6 +14931,20 @@ async function bootstrap(): Promise<void> {
     }
     render();
     restoreScrollPosition();
+  });
+
+  // MusK v2.1: flush a render deferred while a <select> had focus (see the
+  // SELECT guard in the manager-state-changed listener above).
+  document.addEventListener("focusout", (event) => {
+    if (
+      deferredSelectRenderPending &&
+      (event.target as HTMLElement | null)?.tagName === "SELECT"
+    ) {
+      deferredSelectRenderPending = false;
+      saveScrollPosition();
+      render();
+      restoreScrollPosition();
+    }
   });
 
   await listen<DownloadNoticeEvent>("download-event", (event) => {

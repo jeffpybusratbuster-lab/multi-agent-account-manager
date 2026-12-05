@@ -1008,4 +1008,7 @@ export const english = {
   "总结失败，请重试": "Summary failed, please try again",
   "选择主持人": "Select moderator",
   "导出群聊": "Export group chat",
+  // Group settings at creation time + settings save feedback (MusK v2.1).
+  "群聊设置": "Group settings",
+  "设置未保存，请重试": "Settings were not saved, please try again",
 } as const;

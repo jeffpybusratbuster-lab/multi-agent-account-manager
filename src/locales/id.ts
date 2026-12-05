@@ -1008,4 +1008,7 @@ export const indonesian = {
   "总结失败，请重试": "Gagal merangkum, coba lagi",
   "选择主持人": "Pilih moderator",
   "导出群聊": "Ekspor grup chat",
+  // Group settings at creation time + settings save feedback (MusK v2.1).
+  "群聊设置": "Pengaturan grup",
+  "设置未保存，请重试": "Pengaturan belum tersimpan, coba lagi",
 } as const;

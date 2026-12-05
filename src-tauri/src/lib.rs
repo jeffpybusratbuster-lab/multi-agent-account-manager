@@ -1377,11 +1377,14 @@ async fn create_group_chat(
   webview: tauri::Webview,
   name: String,
   members: Vec<AccountKey>,
+  workflow_mode: Option<GroupWorkflowMode>,
+  free_chat: Option<bool>,
+  moderator: Option<AccountKey>,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以创建群聊".to_string());
   }
-  mgr.create_group_chat(&app, name, members).await
+  mgr.create_group_chat(&app, name, members, workflow_mode, free_chat, moderator).await
 }
 
 #[tauri::command]
@@ -1392,11 +1395,14 @@ async fn update_group_chat(
   group_id: String,
   name: String,
   members: Vec<AccountKey>,
+  workflow_mode: Option<GroupWorkflowMode>,
+  free_chat: Option<bool>,
+  moderator: Option<Option<AccountKey>>,
 ) -> Result<ManagerSnapshot, String> {
   if webview.label() != "manager" {
     return Err("仅账号管理页可以编辑群聊".to_string());
   }
-  mgr.update_group_chat(&app, group_id, name, members).await
+  mgr.update_group_chat(&app, group_id, name, members, workflow_mode, free_chat, moderator).await
 }
 
 #[tauri::command]
