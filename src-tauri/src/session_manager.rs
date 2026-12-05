@@ -21586,15 +21586,19 @@ impl SessionManager {
           });
         }
         GroupWorkflowMode::A2aRelay => {
-          let initial_visited: Vec<AccountKey> =
-            dispatch_jobs.iter().map(|(_, k, _, _, _)| k.clone()).collect();
+          // Relay-by-default: do NOT pre-mark dispatch members as visited.
+          // Each chain starts with an empty visited list; run_group_a2a_chain
+          // adds the speaker after its turn completes, so every other member
+          // stays eligible as a relay target. (Previously all dispatch members
+          // were marked visited up front, so select_a2a_relay_targets always
+          // found zero targets and the chain died after round 1.)
           for (order_idx, member_key, msg_id, _, _) in dispatch_jobs {
             let mgr = Arc::clone(self);
             let app_handle = app.clone();
             let gid = group_id.clone();
             let uid = user_msg_id.clone();
             let raw_content = trimmed.clone();
-            let visited = initial_visited.clone();
+            let visited: Vec<AccountKey> = Vec::new();
             tauri::async_runtime::spawn(async move {
               if order_idx > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis((order_idx as u64) * 40))
@@ -24463,16 +24467,26 @@ impl SessionManager {
     max_per_hop: usize,
   ) -> Vec<AccountKey> {
     let (mention_all, mentioned) = Self::parse_at_mentions(reply_text, eligible_members);
-    let candidates: Vec<AccountKey> = if mention_all {
+    // Relay-by-default: explicitly @mentioned members go first (or everyone on
+    // @all / @全体成员), then fill remaining slots with every other
+    // not-yet-visited eligible member. Previously a reply with no @mention
+    // produced zero targets, so the chain never continued unless a model
+    // happened to @mention another account.
+    let mut targets: Vec<AccountKey> = Vec::new();
+    let first: Vec<AccountKey> = if mention_all {
       eligible_members.iter().map(|(k, _)| k.clone()).collect()
     } else {
       mentioned
     };
-    candidates
-      .into_iter()
-      .filter(|k| k != speaker && !visited.contains(k))
-      .take(max_per_hop)
-      .collect()
+    for k in first.iter().chain(eligible_members.iter().map(|(k, _)| k)) {
+      if k != speaker && !visited.contains(k) && !targets.contains(k) {
+        targets.push(k.clone());
+      }
+      if targets.len() >= max_per_hop {
+        break;
+      }
+    }
+    targets
   }
 
   async fn run_group_review_pipeline(
