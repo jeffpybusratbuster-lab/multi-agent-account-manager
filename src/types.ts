@@ -320,6 +320,8 @@ export interface GroupChatRecord {
   memberRoles: GroupMemberRole[];
   workflowMode?: GroupWorkflowMode;
   maxRelayHops?: number;
+  freeChat?: boolean;
+  moderator?: { providerId: string; uuid: string } | null;
   threadBindings?: GroupThreadBinding[];
 }
 

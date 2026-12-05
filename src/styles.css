@@ -4169,6 +4169,9 @@ body,
 }
 
 .group-target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
@@ -4180,6 +4183,13 @@ body,
   flex-shrink: 0;
   cursor: pointer;
   transition: all 0.14s ease;
+}
+
+.group-target-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
 .group-target-chip:hover {
@@ -4932,6 +4942,41 @@ body,
   border-color: rgba(0, 100, 224, 0.35);
   color: var(--primary);
   font-weight: 650;
+}
+
+/* MusK v2: A2A group options (free chat, moderator, stop) shown next to the
+   workflow controls when the group runs in A2A relay mode. */
+.workflow-a2a-options {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.workflow-a2a-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-main);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.workflow-a2a-opt input[type="checkbox"] {
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.workflow-a2a-select {
+  max-width: 150px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--stage-bg);
+  color: var(--text-main);
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .group-stage-pill {

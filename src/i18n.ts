@@ -1,17 +1,24 @@
 import { english } from "./locales/en";
+import { indonesian } from "./locales/id";
 
-export type AppLanguage = "zh-CN" | "en";
+export type AppLanguage = "id" | "en";
 
 const LANGUAGE_STORAGE_KEY = "maam_language";
-const translations: Readonly<Record<string, string>> = english;
+const translations: Readonly<Record<AppLanguage, Readonly<Record<string, string>>>> = {
+  id: indonesian,
+  en: english,
+};
 
 function loadLanguage(): AppLanguage {
   try {
     const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (saved === "zh-CN" || saved === "en") return saved;
+    if (saved === "id" || saved === "en") return saved;
+    // A saved Chinese preference from before the MusK v2 language switch
+    // becomes Indonesian; Chinese is no longer offered.
+    if (saved === "zh-CN") return "id";
   } catch {
   }
-  return /^zh(?:-|$)/i.test(navigator.language) ? "zh-CN" : "en";
+  return /^id(?:-|$)/i.test(navigator.language) ? "id" : "en";
 }
 
 let language = loadLanguage();
@@ -48,12 +55,16 @@ function interpolate(message: string, values: MessageValue[]): string {
   );
 }
 
+function lookup(source: string): string {
+  if (Object.hasOwn(translations[language], source)) return translations[language][source];
+  if (language !== "en" && Object.hasOwn(translations.en, source)) return translations.en[source];
+  return source;
+}
+
 export function t(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? translations[source] : source;
-  return interpolate(message, values);
+  return interpolate(lookup(source), values);
 }
 
 export function tHtml(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? escapeHtml(translations[source]) : source;
-  return interpolate(message, values);
+  return interpolate(escapeHtml(lookup(source)), values);
 }

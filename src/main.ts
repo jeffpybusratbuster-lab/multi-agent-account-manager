@@ -573,6 +573,7 @@ let directSearchOpen = false;
 let directSearchQuery = "";
 let groupSearchOpen = false;
 let groupSearchQuery = "";
+let summarizingGroupId: string | null = null;
 type DirectDraftAttachment = {
   name: string;
   mimeType: string;
@@ -720,6 +721,50 @@ function customProviderBadgeColor(providerId: string): string {
     hash = (hash * 31 + providerId.charCodeAt(i)) >>> 0;
   }
   return palette[hash % palette.length];
+}
+
+// One stable, distinct color per account (MusK v2): hash the account key onto
+// a small fixed palette so the same account always gets the same color in
+// group chat messages and the member list.
+const ACCOUNT_COLOR_PALETTE = [
+  "#3b82f6",
+  "#a855f7",
+  "#10b981",
+  "#f59e0b",
+  "#ec4899",
+  "#06b6d4",
+  "#ef4444",
+  "#84cc16",
+];
+
+function accountColorForKey(key: AccountKey | null | undefined): string {
+  const seed = key ? `${key.providerId}:${key.uuid}` : "unknown";
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return ACCOUNT_COLOR_PALETTE[hash % ACCOUNT_COLOR_PALETTE.length];
+}
+
+// Online = the account looks usable from snapshot data only: signed in with
+// an unexpired cookie, or currently warm. External (API/CLI) members count
+// as online when their agent record exists.
+function isMemberOnline(state: ManagerSnapshot, key: AccountKey): boolean {
+  if (isExternalProviderId(key.providerId)) return Boolean(findExternalAgent(state, key));
+  if (state.warmAccounts.some((w) => sameAccountKey(w, key))) return true;
+  const acc = findAccountRecord(state, key);
+  if (!acc || acc.authState === "logged_out") return false;
+  if (acc.cookieExpiresAtMs != null && acc.cookieExpiresAtMs <= Date.now()) return false;
+  return true;
+}
+
+// Backend stage labels arrive in the backend's own wording ("Summary" for a
+// discussion summary, Chinese stage names for review flow). Translate the
+// known ones; anything unknown passes through unchanged.
+function groupStageDisplayLabel(label: string | null | undefined): string {
+  if (!label) return "";
+  if (label === "Summary") return t("摘要");
+  return t(label);
 }
 
 function findBestAvailableAccount(
@@ -1996,7 +2041,7 @@ async function openCommunityModal(force = false): Promise<void> {
 }
 
 function renderAppLogoSvg(className: string): string {
-  return `<svg class="${className}" viewBox="0 0 512 512" aria-label="叠号" role="img"><rect x="20" y="20" width="472" height="472" rx="112" fill="#1556E8"/><rect x="127" y="130" width="302" height="210" rx="36" fill="#65DED0"/><rect x="83" y="172" width="302" height="210" rx="36" fill="#F7FAFF"/><circle cx="234" cy="247" r="33" fill="#1556E8"/><path d="M 167 333 C 167 308 190 290 220 290 H 248 C 278 290 301 308 301 333 Q 301 342 292 342 H 176 Q 167 342 167 333 Z" fill="#1556E8"/></svg>`;
+  return `<svg class="${className}" viewBox="0 0 512 512" aria-label="MusK" role="img"><rect x="20" y="20" width="472" height="472" rx="112" fill="#1556E8"/><rect x="127" y="130" width="302" height="210" rx="36" fill="#65DED0"/><rect x="83" y="172" width="302" height="210" rx="36" fill="#F7FAFF"/><circle cx="234" cy="247" r="33" fill="#1556E8"/><path d="M 167 333 C 167 308 190 290 220 290 H 248 C 278 290 301 308 301 333 Q 301 342 292 342 H 176 Q 167 342 167 333 Z" fill="#1556E8"/></svg>`;
 }
 
 function renderDesktopLeftRail(state: ManagerSnapshot): string {
@@ -3372,20 +3417,24 @@ function renderMemberAvatarNode(
   acc: AccountRecord | undefined,
   fallbackName: string,
   extraClass = "",
-  externalKind?: ExternalAgentKind
+  externalKind?: ExternalAgentKind,
+  accentColor?: string
 ): string {
   if (externalKind) {
     const extCls = externalKind === "openai_api" ? "ext-api" : "ext-cli";
     const badge = externalKind === "openai_api" ? "API" : "CLI";
-    return `<div class="avatar ${extCls} ${escapeHtml(extraClass)}">${badge}</div>`;
+    const styleAttr = accentColor ? ` style="box-shadow:0 0 0 2px ${accentColor}"` : "";
+    return `<div class="avatar ${extCls} ${escapeHtml(extraClass)}"${styleAttr}>${badge}</div>`;
   }
   const avUrl = resolveAccountAvatarUrl(acc);
   if (avUrl) {
-    return `<div class="avatar has-photo ${escapeHtml(extraClass)}"><img src="${escapeHtml(avUrl)}" class="avatar-photo" alt="" draggable="false" /></div>`;
+    const styleAttr = accentColor ? ` style="box-shadow:0 0 0 2px ${accentColor}"` : "";
+    return `<div class="avatar has-photo ${escapeHtml(extraClass)}"${styleAttr}><img src="${escapeHtml(avUrl)}" class="avatar-photo" alt="" draggable="false" /></div>`;
   }
   const cls = acc ? acc.providerId : "custom";
   const initial = Array.from((acc?.alias || fallbackName).trim())[0]?.toUpperCase() || "#";
-  return `<div class="avatar ${cls} ${escapeHtml(extraClass)}">${escapeHtml(initial)}</div>`;
+  const styleAttr = accentColor ? ` style="background:${accentColor};color:#fff"` : "";
+  return `<div class="avatar ${cls} ${escapeHtml(extraClass)}"${styleAttr}>${escapeHtml(initial)}</div>`;
 }
 
 function effectiveSwitchingKey(state: ManagerSnapshot): AccountKey | null {
@@ -4636,7 +4685,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <label class="setting-row" for="modal-language-select">
             <span class="setting-label">${tHtml("界面语言")}</span>
             <select id="modal-language-select" class="modal-input setting-select">
-              <option value="zh-CN" lang="zh-CN" ${getLanguage() === "zh-CN" ? "selected" : ""}>简体中文</option>
+              <option value="id" lang="id" ${getLanguage() === "id" ? "selected" : ""}>Bahasa Indonesia</option>
               <option value="en" lang="en" ${getLanguage() === "en" ? "selected" : ""}>English</option>
             </select>
           </label>
@@ -6522,7 +6571,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">叠号</div>
+      <div class="mobile-im-title">MusK</div>
       <div class="mobile-im-header-actions">
         <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">${ICON_PLUS}</button>
       </div>
@@ -6752,7 +6801,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
         <div class="me-profile-card">
           ${renderAppLogoSvg("me-profile-logo")}
           <div class="me-profile-meta">
-            <div class="me-profile-name">叠号</div>
+            <div class="me-profile-name">MusK</div>
             <div class="me-profile-sub">${tHtml("{0} 个账号 · {1} 个群聊 · {2} 个 API/CLI", state.accounts.length, state.groupChats.length, extCount)}</div>
           </div>
         </div>
@@ -6936,13 +6985,21 @@ async function copyTextWithFlash(text: string, btn: HTMLElement | null, doneLabe
   }
 }
 
-function formatConversationMarkdown(title: string, messages: GroupChatMessage[]): string {
+function formatConversationMarkdown(
+  title: string,
+  messages: GroupChatMessage[],
+  members?: string[]
+): string {
   const exportedAt = new Date().toLocaleString(getLanguage());
   const lines: string[] = [`# ${title}`, "", t("> 导出时间：{0}", exportedAt), ""];
+  if (members && members.length > 0) {
+    lines.push(`${t("成员")}：${members.join(", ")}`, "");
+  }
   for (const m of messages) {
     const timeStr = new Date(m.createdAtMs).toLocaleString(getLanguage());
     const who = m.role === "user" ? t("我") : m.senderName || t("助手");
-    lines.push(`### ${who}（${timeStr}）`, "");
+    const stage = groupStageDisplayLabel(m.stageLabel);
+    lines.push(`### ${who}（${timeStr}）${stage ? ` [${stage}]` : ""}`, "");
     if (m.content.trim()) {
       lines.push(m.content.trim(), "");
     }
@@ -6964,10 +7021,11 @@ async function exportConversationMarkdown(
   filename: string,
   title: string,
   messages: GroupChatMessage[],
-  onStatus?: (msg: string) => void
+  onStatus?: (msg: string) => void,
+  members?: string[]
 ): Promise<void> {
   if (messages.length === 0) return;
-  const content = formatConversationMarkdown(title, messages);
+  const content = formatConversationMarkdown(title, messages, members);
   try {
     const res = await invoke<{
       filename: string;
@@ -8008,7 +8066,7 @@ function isAsciiWordChar(ch: string | undefined): boolean {
   return Boolean(ch && /^[A-Za-z0-9_]$/.test(ch));
 }
 
-const ALL_MENTION_KEYWORDS = ["全体成员", "所有人", "全体", "all"];
+const ALL_MENTION_KEYWORDS = ["all", "semua"];
 
 function memberProviderTag(providerId: string): string {
   if (providerId === "muse") return "Muse";
@@ -8337,7 +8395,7 @@ function formatComposerHintText(
   draft: string,
   selectedTargets: AccountKey[],
   members: Array<{ key: AccountKey; alias: string; categoryId: string }>,
-  workflowMode: GroupWorkflowMode = "parallel",
+  workflowMode: GroupWorkflowMode = "a2a_relay",
   maxRelayHops = 2,
   selectedAutoChannels: Array<{ id: string; label: string }> = []
 ): string {
@@ -8443,8 +8501,43 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     `;
   }
 
-  const workflowMode: GroupWorkflowMode = activeGroup.workflowMode ?? "parallel";
+  const workflowMode: GroupWorkflowMode = activeGroup.workflowMode ?? "a2a_relay";
   const maxRelayHops = activeGroup.maxRelayHops ?? 2;
+  const freeChat = activeGroup.freeChat ?? false;
+  const moderator = activeGroup.moderator ?? null;
+  const chainRunning = activeGroup.messages.some(
+    (msg) => msg.status === "queued" || msg.status === "sending" || msg.status === "streaming"
+  );
+  // A2A options shown under the workflow controls (desktop toolbar and mobile
+  // workflow bar share this markup).
+  const a2aOptionsHtml =
+    workflowMode === "a2a_relay"
+      ? `<div class="workflow-a2a-options">
+          <label class="workflow-a2a-opt" title="${tHtml("自由聊天")}">
+            <input id="group-free-chat-toggle" type="checkbox" ${freeChat ? "checked" : ""} />
+            <span>${tHtml("自由聊天")}</span>
+          </label>
+          <label class="workflow-a2a-opt" title="${tHtml("选择主持人")}">
+            <span>${tHtml("主持人")}</span>
+            <select id="group-moderator-select" class="workflow-a2a-select">
+              <option value="" ${moderator ? "" : "selected"}>${tHtml("无")}</option>
+              ${activeGroup.members
+                .map((m) => {
+                  const meta = resolveMemberMeta(state, m);
+                  const selected =
+                    moderator && sameAccountKey(moderator, m) ? " selected" : "";
+                  return `<option value="${escapeHtml(JSON.stringify(m))}"${selected}>${escapeHtml(meta.alias)}</option>`;
+                })
+                .join("")}
+            </select>
+          </label>
+          ${
+            chainRunning
+              ? `<button id="group-stop-chain-btn" class="workflow-hop-btn" type="button">${tHtml("停止接力")}</button>`
+              : ""
+          }
+        </div>`
+      : "";
   const draftVal = groupDrafts[activeGroup.id] ?? "";
   const selectedTargets = (groupTargets[activeGroup.id] ?? []).filter((t) =>
     activeGroup.members.some((m) => sameAccountKey(m, t))
@@ -8617,7 +8710,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                         ? `<span class="group-status-pill err">${tHtml("发送受阻")}</span>`
                         : "";
             const stagePill = msg.stageLabel
-              ? `<span class="group-stage-pill">${escapeHtml(msg.stageLabel)}</span>`
+              ? `<span class="group-stage-pill">${escapeHtml(groupStageDisplayLabel(msg.stageLabel))}</span>`
               : "";
 
             const mediaItems = msg.media ?? [];
@@ -8700,11 +8793,11 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               ${timeDividerHtml}
               <div class="group-msg assistant" data-msg-id="${escapeHtml(msg.id)}">
                 <button class="group-msg-avatar-btn" type="button" title="${meta?.isExternal ? t("点击编辑「{0}」配置", escapeHtml(senderDisplayName)) : t("点击切换到「{0}」原生会话页", escapeHtml(senderDisplayName))}" ${jumpAttrs}>
-                  ${renderMemberAvatarNode(state, meta?.acc, senderDisplayName, "", meta?.ext?.kind)}
+                  ${renderMemberAvatarNode(state, meta?.acc, senderDisplayName, "", meta?.ext?.kind, senderKey ? accountColorForKey(senderKey) : undefined)}
                 </button>
                 <div class="group-msg-col">
                   <div class="group-msg-head">
-                    <span class="group-msg-name">${escapeHtml(senderDisplayName)}</span>
+                    <span class="group-msg-name" ${senderKey ? `style="color:${accountColorForKey(senderKey)}"` : ""}>${escapeHtml(senderDisplayName)}</span>
                     ${meta ? `<span class="group-provider-tag">${escapeHtml(meta.providerShort)}</span>` : ""}
                     ${msg.autoRoutedChannel ? `<span class="group-auto-pill" title="${tHtml("由渠道按剩余额度自动选号")}">${tHtml("自动选号")}</span>` : ""}
                     ${stagePill}
@@ -8750,7 +8843,8 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                 const selectedIdx = selectedTargets.findIndex((t) => sameAccountKey(t, m.key));
                 const activeTarget = selectedIdx >= 0;
                 const orderPrefix = workflowMode === "review" && activeTarget ? `${selectedIdx + 1}·` : "";
-                return `<button class="group-target-chip ${activeTarget ? "active" : ""}" data-group-target-provider="${escapeHtml(m.key.providerId)}" data-group-target-uuid="${escapeHtml(m.key.uuid)}" type="button">${orderPrefix}@${escapeHtml(m.alias)}</button>`;
+                const targetOnline = isMemberOnline(state, m.key);
+                return `<button class="group-target-chip ${activeTarget ? "active" : ""}" data-group-target-provider="${escapeHtml(m.key.providerId)}" data-group-target-uuid="${escapeHtml(m.key.uuid)}" type="button"><span class="group-target-dot" style="background:${targetOnline ? "var(--online)" : "var(--text-muted)"}" title="${targetOnline ? tHtml("在线") : tHtml("离线")}"></span>${orderPrefix}<span style="color:${accountColorForKey(m.key)}">@${escapeHtml(m.alias)}</span></button>`;
               })
               .join("")}
           </div>
@@ -8770,6 +8864,8 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
       </div>
       <div class="group-header-actions wx-group-hdr-ops">
         <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
+        <button id="group-summarize-btn" class="wx-hdr-btn ${summarizingGroupId === activeGroup.id ? "active" : ""}" type="button" title="${tHtml("总结讨论")}" ${activeGroup.messages.length === 0 || summarizingGroupId === activeGroup.id ? "disabled" : ""}>${summarizingGroupId === activeGroup.id ? tHtml("正在总结…") : tHtml("总结讨论")}</button>
+        <button id="group-export-md-btn" class="wx-hdr-btn" type="button" title="${tHtml("导出群聊")}" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("导出")}</button>
         <button id="group-knowledge-btn" class="wx-hdr-btn ${knowledgeCount > 0 ? "active" : ""}" type="button" title="${tHtml("共享上下文与技能")}">${tHtml("知识库{0}", knowledgeCount > 0 ? ` (${knowledgeCount})` : "")}</button>
       </div>
     </div>
@@ -8808,6 +8904,14 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                           : m.hasBinding
                             ? t("已绑定群专属会话 · 点击进入「{0}」({1}) 页面", escapeHtml(m.alias), escapeHtml(cat.label))
                             : t("点击进入「{0}」({1}) 原生会话页", escapeHtml(m.alias), escapeHtml(cat.label));
+                        const memberOnline = isMemberOnline(state, m.key);
+                        const memberDotColor = m.isNeedsAuth
+                          ? "#f59e0b"
+                          : m.isBusy
+                            ? "var(--primary)"
+                            : memberOnline
+                              ? "var(--online)"
+                              : "var(--text-muted)";
                         return `
                           <button
                             class="group-member-chip ${m.isNeedsAuth ? "warn" : m.isBusy ? "busy" : m.loggedOut ? "offline" : m.warm ? "warm" : ""}"
@@ -8815,8 +8919,8 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                             title="${chipTitle}"
                             type="button"
                           >
-                            <span class="group-chip-dot"></span>
-                            <span class="group-chip-name">${escapeHtml(m.alias)}</span>
+                            <span class="group-chip-dot" style="background:${memberDotColor}" title="${memberOnline ? tHtml("在线") : tHtml("离线")}"></span>
+                            <span class="group-chip-name" style="color:${accountColorForKey(m.key)}">${escapeHtml(m.alias)}</span>
                             ${m.hasBinding ? `<span class="group-chip-provider">${tHtml("会话")}</span>` : ""}
                           </button>
                         `;
@@ -8843,6 +8947,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                   ${canPinRound ? `<button id="group-pin-round-btn" class="btn knowledge-btn" type="button">${ICON_PIN}<span>${tHtml("沉淀结论")}</span></button>` : ""}
                   <button id="group-knowledge-btn" class="btn knowledge-btn" type="button">${tHtml("知识库{0}", knowledgeCount > 0 ? `<span class="count-badge">${knowledgeCount}</span>` : "")}</button>
                   <button id="group-edit-members-btn" class="btn" type="button">${tHtml("编辑成员")}</button>
+                  <button id="group-summarize-btn" class="btn" type="button" ${activeGroup.messages.length === 0 || summarizingGroupId === activeGroup.id ? "disabled" : ""}>${summarizingGroupId === activeGroup.id ? tHtml("正在总结…") : tHtml("总结讨论")}</button>
                   <button id="group-export-md-btn" class="btn" type="button" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("导出")}</button>
                   <button id="group-clear-msgs-btn" class="btn" type="button" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("清空")}</button>
                 `
@@ -8888,6 +8993,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                     </div>`
                   : ""
               }
+              ${a2aOptionsHtml}
               <button id="wx-group-target-popover-btn" class="wx-toolbar-chip ${selectedTargets.length > 0 || selectedAutoChannels.length > 0 || groupTargetPopoverOpen ? "active" : ""}" type="button" title="${tHtml("指定接收成员（输入 @ 也可快捷点名）")}">@ ${escapeHtml(selectedTargetLabel)}</button>
             </div>
             <div class="wx-toolbar-right">
@@ -8934,6 +9040,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               <button class="workflow-hop-btn ${maxRelayHops === 3 ? "active" : ""}" data-relay-hops="3" type="button">${tHtml("3跳")}</button>
             </div>
           ` : ""}
+          ${a2aOptionsHtml}
         </div>
         <div class="group-target-chips grouped">
           <button class="group-target-chip ${selectedTargets.length === 0 && selectedAutoIds.length === 0 ? "active" : ""}" data-group-target="all" type="button">${tHtml("全体成员")}</button>
@@ -8973,13 +9080,14 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                           workflowMode === "review" && activeTarget
                             ? `${selectedIdx + 1}·`
                             : "";
+                        const targetOnline = isMemberOnline(state, m.key);
                         return `
                           <button
                             class="group-target-chip ${activeTarget ? "active" : ""}"
                             data-group-target-provider="${escapeHtml(m.key.providerId)}"
                             data-group-target-uuid="${escapeHtml(m.key.uuid)}"
                             type="button"
-                          >${orderPrefix}@${escapeHtml(m.alias)}</button>
+                          ><span class="group-target-dot" style="background:${targetOnline ? "var(--online)" : "var(--text-muted)"}" title="${targetOnline ? tHtml("在线") : tHtml("离线")}"></span>${orderPrefix}<span style="color:${accountColorForKey(m.key)}">@${escapeHtml(m.alias)}</span></button>
                         `;
                       })
                       .join("")}
@@ -9958,16 +10066,39 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     rerenderPreservingScroll();
   });
 
-  document.querySelector("#group-export-md-btn")?.addEventListener("click", () => {
-    const activeGroup = state.activeGroupId
-      ? state.groupChats.find((g) => g.id === state.activeGroupId)
-      : undefined;
-    if (!activeGroup) return;
-    void exportConversationMarkdown(
-      `${activeGroup.name}.md`,
-      t("群聊：{0}", activeGroup.name),
-      activeGroup.messages
-    );
+  document.querySelectorAll("#group-export-md-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const activeGroup = state.activeGroupId
+        ? state.groupChats.find((g) => g.id === state.activeGroupId)
+        : undefined;
+      if (!activeGroup) return;
+      const stamp = new Date().toISOString().slice(0, 10);
+      const safeName = activeGroup.name.replace(/[\\/:*?"<>|]/g, "-").trim() || "group";
+      void exportConversationMarkdown(
+        `musK-group-${safeName}-${stamp}.md`,
+        t("群聊：{0}", activeGroup.name),
+        activeGroup.messages,
+        undefined,
+        activeGroup.members.map((m) => resolveMemberMeta(state, m).alias)
+      );
+    });
+  });
+
+  // MusK v2: summarize the group discussion. The backend appends the summary
+  // as a group message with stage_label "Summary".
+  document.querySelectorAll("#group-summarize-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const gid = state.activeGroupId;
+      if (!gid || summarizingGroupId === gid) return;
+      summarizingGroupId = gid;
+      rerenderPreservingScroll();
+      try {
+        await callCommand("summarize_group_discussion", { groupId: gid });
+      } finally {
+        summarizingGroupId = null;
+        rerenderPreservingScroll();
+      }
+    });
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-copy-group-msg-id]").forEach((btn) => {
@@ -10045,7 +10176,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (modal.kind !== "none" || !state.activeGroupId) return;
       const mode = btn.dataset.workflowMode as GroupWorkflowMode | undefined;
       const activeGroup = state.groupChats.find((g) => g.id === state.activeGroupId);
-      if (!mode || !activeGroup || (activeGroup.workflowMode ?? "parallel") === mode) return;
+      if (!mode || !activeGroup || (activeGroup.workflowMode ?? "a2a_relay") === mode) return;
       await callCommand("update_group_workflow", {
         groupId: activeGroup.id,
         workflowMode: mode,
@@ -10068,6 +10199,47 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         maxRelayHops: hops,
       });
     });
+  });
+
+  // MusK v2: A2A group options — free-chat toggle, moderator picker, stop.
+  document.querySelector("#group-free-chat-toggle")?.addEventListener("change", async (event) => {
+    if (modal.kind !== "none" || !state.activeGroupId) return;
+    const activeGroup = state.groupChats.find((g) => g.id === state.activeGroupId);
+    if (!activeGroup) return;
+    const freeChat = (event.currentTarget as HTMLInputElement).checked;
+    await callCommand("update_group_a2a_options", {
+      groupId: activeGroup.id,
+      freeChat,
+      moderator: activeGroup.moderator ?? null,
+    });
+  });
+
+  document.querySelector("#group-moderator-select")?.addEventListener("change", async (event) => {
+    if (modal.kind !== "none" || !state.activeGroupId) return;
+    const activeGroup = state.groupChats.find((g) => g.id === state.activeGroupId);
+    if (!activeGroup) return;
+    const raw = (event.currentTarget as HTMLSelectElement).value;
+    let moderator: AccountKey | null = null;
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as AccountKey;
+        if (parsed && typeof parsed.providerId === "string" && typeof parsed.uuid === "string") {
+          moderator = { providerId: parsed.providerId, uuid: parsed.uuid };
+        }
+      } catch {
+        moderator = null;
+      }
+    }
+    await callCommand("update_group_a2a_options", {
+      groupId: activeGroup.id,
+      freeChat: activeGroup.freeChat ?? false,
+      moderator,
+    });
+  });
+
+  document.querySelector("#group-stop-chain-btn")?.addEventListener("click", async () => {
+    if (modal.kind !== "none" || !state.activeGroupId) return;
+    await callCommand("stop_group_chain", { groupId: state.activeGroupId });
   });
 
   document.querySelectorAll<HTMLElement>("[data-jump-provider]").forEach((btn) => {
@@ -10387,7 +10559,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       providerShort: memberProviderTag(m.providerId),
       categoryId: resolveMemberCategory(state, m).id,
     }));
-    const activeWorkflowMode: GroupWorkflowMode = activeGroup?.workflowMode ?? "parallel";
+    const activeWorkflowMode: GroupWorkflowMode = activeGroup?.workflowMode ?? "a2a_relay";
     const activeRelayHops = activeGroup?.maxRelayHops ?? 2;
     const composerCategories = activeGroup
       ? groupByMemberCategory(
@@ -10402,7 +10574,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           {
             label: t("全体成员"),
             sub: t("向全部有效成员转发"),
-            insert: getLanguage() === "en" ? "all" : "全体成员",
+            insert: "all",
           },
           ...groupByMemberCategory(
             state,
@@ -10705,7 +10877,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector<HTMLSelectElement>("#modal-language-select")?.addEventListener("change", (event) => {
     const value = (event.currentTarget as HTMLSelectElement).value;
-    if (value !== "zh-CN" && value !== "en") return;
+    if (value !== "id" && value !== "en") return;
     setLanguage(value);
     void syncNativeLanguage();
     rerenderPreservingScroll();
