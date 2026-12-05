@@ -21403,7 +21403,7 @@ impl SessionManager {
 
     if channel_members.is_empty() {
       return Err(format!(
-No available members under channel '{channel_label}' (all logged out or expired)
+        "No available members under channel '{channel_label}' (all logged out or expired)"
       ));
     }
 
@@ -21497,7 +21497,7 @@ No available members under channel '{channel_label}' (all logged out or expired)
 
     if usable.is_empty() {
       return Err(format!(
-All accounts under channel '{channel_label}' are out of quota or need authorization. Please switch channels or handle authorization
+        "All accounts under channel '{channel_label}' are out of quota or need authorization. Please switch channels or handle authorization"
       ));
     }
 
