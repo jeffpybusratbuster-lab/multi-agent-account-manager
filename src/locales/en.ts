@@ -1001,6 +1001,18 @@ export const english = {
   "无": "None",
   "总结讨论": "Summarize discussion",
   "正在总结…": "Summarizing…",
+  // MusK v2.3 Fase 1: Artifacts menu in the group chat header.
+  "Artefak": "Artifacts",
+  // MusK v2.3 Fase 1: Indonesian-source keys (no CJK) for the new skin.
+  "Paralel": "Parallel",
+  "Tinjauan": "Review",
+  "Estafet": "Relay",
+  "Buat grup chat": "Create group chat",
+  "Moderator": "Moderator",
+  "Rangkum diskusi": "Summarize discussion",
+  "Merangkum…": "Summarizing…",
+  "Ekspor": "Export",
+  "Ekspor grup chat": "Export group chat",
   "停止接力": "Stop relay",
   "在线": "Online",
   "离线": "Offline",

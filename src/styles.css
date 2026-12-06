@@ -6597,7 +6597,7 @@ body,
   --wx-rail-icon: #5c5c5c;
   --wx-rail-hover: rgba(0, 0, 0, 0.055);
   --wx-rail-hover-text: #111111;
-  --wx-rail-active: #07c160;
+  --wx-rail-active: #25d366;
   --wx-rail-divider: #e0e0e0;
   --wx-list-bg: #f7f7f7;
   --wx-list-hover: #eaeaea;
@@ -6609,11 +6609,11 @@ body,
   --wx-card-bg: #ffffff;
   --wx-input-bg: #eaeaea;
   --wx-border: #e5e5e5;
-  --wx-bubble-user: #95ec69;
+  --wx-bubble-user: #dcf8c6;
   --wx-bubble-user-text: #111111;
   --wx-bubble-ai: #ffffff;
-  --wx-accent: #07c160;
-  --wx-accent-hover: #06ad56;
+  --wx-accent: #25d366;
+  --wx-accent-hover: #1eb856;
   --wx-text: #111111;
   --wx-text-sub: #6b6b6b;
   --wx-text-muted: #999999;
@@ -6631,7 +6631,7 @@ body,
   --wx-rail-icon: #8f8f8f;
   --wx-rail-hover: rgba(255, 255, 255, 0.07);
   --wx-rail-hover-text: #ffffff;
-  --wx-rail-active: #07c160;
+  --wx-rail-active: #25d366;
   --wx-rail-divider: rgba(255, 255, 255, 0.08);
   --wx-list-bg: #1e1e1e;
   --wx-list-hover: #282828;
@@ -6646,8 +6646,8 @@ body,
   --wx-bubble-user: #2b6e3f;
   --wx-bubble-user-text: #f3f4f6;
   --wx-bubble-ai: #262626;
-  --wx-accent: #07c160;
-  --wx-accent-hover: #09d169;
+  --wx-accent: #25d366;
+  --wx-accent-hover: #1eb856;
   --wx-text: #e8e8e8;
   --wx-text-sub: #9ca3af;
   --wx-text-muted: #6b7280;
@@ -6763,7 +6763,7 @@ body,
 
 .wx-rail-btn.active {
   color: var(--wx-rail-active);
-  background: rgba(7, 193, 96, 0.12);
+  background: rgba(37, 211, 102, 0.12);
 }
 
 .wx-rail-icon {
@@ -6834,7 +6834,7 @@ body,
   height: 14px;
   padding: 0 3px;
   border-radius: 999px;
-  background: rgba(7, 193, 96, 0.9);
+  background: rgba(37, 211, 102, 0.9);
   color: #ffffff;
   font-size: 9px;
   font-weight: 600;
@@ -7090,7 +7090,7 @@ body,
 }
 
 .wx-chat-row.pinned {
-  background: rgba(7, 193, 96, 0.04);
+  background: rgba(37, 211, 102, 0.04);
 }
 
 .wx-chat-row:hover {
@@ -7125,7 +7125,7 @@ body,
 }
 
 .wx-group-avatar {
-  background: linear-gradient(135deg, #07c160, #059669);
+  background: linear-gradient(135deg, #25d366, #059669);
 }
 
 .wx-ext-avatar {
@@ -7171,7 +7171,7 @@ body,
 }
 
 .wx-online-pip {
-  background: #07c160;
+  background: #25d366;
 }
 
 .wx-warn-pip {
@@ -7227,8 +7227,8 @@ body,
 }
 
 .wx-brand-tag.group {
-  background: rgba(7, 193, 96, 0.14);
-  color: #07c160;
+  background: rgba(37, 211, 102, 0.14);
+  color: #25d366;
 }
 
 .wx-brand-tag.ext {
@@ -7278,8 +7278,8 @@ body,
 }
 
 .wx-brand-tag.proto {
-  background: rgba(7, 193, 96, 0.14);
-  color: #07c160;
+  background: rgba(37, 211, 102, 0.14);
+  color: #25d366;
 }
 
 .wx-brand-tag.web {
@@ -7306,7 +7306,7 @@ body,
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: #07c160;
+  background: #25d366;
 }
 
 .wx-mini-quota.low > i,
@@ -7342,7 +7342,7 @@ body,
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: #07c160;
+  background: #25d366;
 }
 
 .wx-quota-bar.low > i {
@@ -7576,7 +7576,7 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #07c160, #059669);
+  background: linear-gradient(135deg, #25d366, #059669);
   color: #ffffff;
   border-radius: 4px;
   font-weight: 600;
@@ -7634,7 +7634,7 @@ body,
 }
 
 .wx-presence-dot.online {
-  background: #07c160;
+  background: #25d366;
 }
 
 .wx-presence-dot.low {
@@ -7680,7 +7680,7 @@ body,
 }
 
 .wx-pin-btn.pinned {
-  color: #07c160;
+  color: #25d366;
 }
 
 .wx-contacts-toolbar {
@@ -7776,7 +7776,7 @@ body,
   align-items: center;
   justify-content: center;
   color: #ffffff;
-  background: #07c160;
+  background: #25d366;
 }
 
 .wx-group-icon-pill.ext {
@@ -8114,8 +8114,8 @@ body,
 }
 
 .wx-stage-mode-pill.webview {
-  background: rgba(7, 193, 96, 0.14);
-  color: #07c160;
+  background: rgba(37, 211, 102, 0.14);
+  color: #25d366;
 }
 
 .wx-stage-actions {
@@ -8546,7 +8546,7 @@ body,
 }
 
 .wx-hdr-presence.online {
-  background: #07c160;
+  background: #25d366;
 }
 
 .wx-hdr-presence.low {
@@ -8585,15 +8585,15 @@ body,
 
 .wx-mode-opt.active {
   background: var(--wx-card-bg);
-  color: #07c160;
+  color: #25d366;
   font-weight: 600;
   cursor: default;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
 .wx-stage-mode-pill.proto {
-  background: rgba(7, 193, 96, 0.14);
-  color: #07c160;
+  background: rgba(37, 211, 102, 0.14);
+  color: #25d366;
 }
 
 .wx-stage-quota-pill.critical {
@@ -8912,7 +8912,7 @@ body,
 }
 
 .wx-desktop .chat-user-avatar {
-  background: #07c160;
+  background: #25d366;
   border-radius: 6px;
 }
 
@@ -8928,9 +8928,9 @@ body,
 
 .wx-desktop .group-workflow-btn.active,
 .wx-desktop .group-target-chip.active {
-  background: rgba(7, 193, 96, 0.14);
-  border-color: rgba(7, 193, 96, 0.45);
-  color: #07c160;
+  background: rgba(37, 211, 102, 0.14);
+  border-color: rgba(37, 211, 102, 0.45);
+  color: #25d366;
 }
 
 .wx-desktop > .inline-modal {
@@ -9015,7 +9015,7 @@ body,
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #07c160;
+  background: #25d366;
   flex-shrink: 0;
 }
 
@@ -9063,8 +9063,8 @@ body,
   --wx-mob-text: #111111;
   --wx-mob-sub: #7f7f7f;
   --wx-mob-muted: #b2b2b2;
-  --wx-mob-accent: #07c160;
-  --wx-mob-bubble-user: #95ec69;
+  --wx-mob-accent: #25d366;
+  --wx-mob-bubble-user: #dcf8c6;
   --wx-mob-bubble-user-text: #111111;
   --wx-mob-bubble-ai: #ffffff;
   --wx-mob-composer-bg: #f7f7f7;
@@ -9103,7 +9103,7 @@ body,
   --wx-mob-text: #e6e6e6;
   --wx-mob-sub: #8e8e93;
   --wx-mob-muted: #636366;
-  --wx-mob-accent: #07c160;
+  --wx-mob-accent: #25d366;
   --wx-mob-bubble-user: #2b7a4b;
   --wx-mob-bubble-user-text: #e9f9ef;
   --wx-mob-bubble-ai: #262626;
@@ -9547,8 +9547,8 @@ body,
 }
 
 .wx-pane-toggle-btn.active {
-  background: rgba(7, 193, 96, 0.14);
-  color: #07c160;
+  background: rgba(37, 211, 102, 0.14);
+  color: #25d366;
 }
 
 .wx-pane-toggle-floating {
@@ -9860,8 +9860,8 @@ body.wx-col-resizing * {
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 4px;
-  background: rgba(7, 193, 96, 0.14);
-  color: #07c160;
+  background: rgba(37, 211, 102, 0.14);
+  color: #25d366;
   font-weight: 600;
 }
 
@@ -9922,7 +9922,7 @@ body.wx-col-resizing * {
 }
 
 .dash-kpi-card.ok .dash-kpi-val {
-  color: #07c160;
+  color: #25d366;
 }
 
 .dash-kpi-card.warn .dash-kpi-val {
@@ -10068,8 +10068,8 @@ body.wx-col-resizing * {
 }
 
 .dash-status-pill.ok {
-  background: rgba(7, 193, 96, 0.14);
-  color: #07c160;
+  background: rgba(37, 211, 102, 0.14);
+  color: #25d366;
 }
 
 .dash-status-pill.warn,
@@ -10302,4 +10302,276 @@ body.wx-col-resizing * {
 .group-setting-row .modal-select {
   flex: 1;
   min-width: 0;
+}
+
+/* ===== MusK v2.3 Fase 1 — Pure UI Skinning (WhatsApp greens) =====
+   WA reference: header #075E54, accent #25D366, outgoing bubble #DCF8C6,
+   chat background #ECE5DD / #EDEDED. No WeChat greens in any rule added here.
+   Quota rings reuse the live quota tone. */
+
+/* WA greens replace the WeChat-green accent variables (desktop + mobile). */
+.desktop-shell.wx-desktop {
+  --wx-accent: #25d366;
+  --wx-accent-hover: #1eb856;
+  --wx-rail-active: #25d366;
+  --wx-bubble-user: #dcf8c6;
+}
+
+:root[data-theme="dark"] .desktop-shell.wx-desktop {
+  --wx-accent: #25d366;
+  --wx-accent-hover: #1eb856;
+  --wx-rail-active: #25d366;
+}
+
+.wx-mobile {
+  --wx-mob-accent: #25d366;
+  --wx-mob-bubble-user: #dcf8c6;
+}
+
+:root[data-theme="dark"] .wx-mobile {
+  --wx-mob-accent: #25d366;
+}
+
+/* --- Item 1: Beranda — WA-style list cards --- */
+.wx-chat-row .wx-chat-avatar:not(.wx-group-avatar-wrap) {
+  border-radius: 50%;
+}
+
+.wx-chat-row .wx-chat-avatar:not(.wx-group-avatar-wrap) .wx-avatar-img {
+  border-radius: 50%;
+}
+
+/* Quota ring around the real photo (or color+initial fallback), tone from
+   the existing quota summary: plenty left = WA green, low = amber,
+   limited = red. */
+.wx-chat-row .wx-chat-avatar.quota-ring-ok {
+  box-shadow: 0 0 0 2px #25d366;
+}
+
+.wx-chat-row .wx-chat-avatar.quota-ring-low {
+  box-shadow: 0 0 0 2px #f59e0b;
+}
+
+.wx-chat-row .wx-chat-avatar.quota-ring-critical {
+  box-shadow: 0 0 0 2px #ef4444;
+}
+
+/* Live used-quota percent next to the last-message snippet. */
+.wx-quota-pct {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #128c4b;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.wx-quota-pct.low {
+  color: #d97706;
+}
+
+.wx-quota-pct.critical {
+  color: #dc2626;
+}
+
+/* Mode badge on group rows (Estafet / Paralel / Tinjauan + member count). */
+.wx-brand-tag.wx-mode-badge {
+  background: rgba(37, 211, 102, 0.16);
+  color: #075e54;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .wx-brand-tag.wx-mode-badge {
+  color: #25d366;
+}
+
+/* Active filter chip in WA header green. */
+.wx-chat-filter-bar .wx-chat-filter-pill.active {
+  background: #075e54;
+}
+
+/* --- Item 2: Tab Agen — status dots (green online / grey idle) --- */
+.status-dot.idle {
+  background: #9ca3af;
+}
+
+/* --- Item 3: Ruang Obrolan — role badge + Artefak menu + WA chat skin --- */
+.group-role-badge {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(7, 94, 84, 0.12);
+  color: #075e54;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.group-role-badge.moderator {
+  background: #25d366;
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .group-role-badge {
+  color: #25d366;
+  background: rgba(37, 211, 102, 0.16);
+}
+
+:root[data-theme="dark"] .group-role-badge.moderator {
+  color: #ffffff;
+}
+
+.wx-artifact-wrap {
+  position: relative;
+}
+
+#group-artifacts-btn {
+  background: #25d366;
+  color: #ffffff;
+  border-color: transparent;
+}
+
+#group-artifacts-btn:hover {
+  background: #1eb856;
+}
+
+.wx-artifact-menu {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 180px;
+  background: var(--list-bg, #ffffff);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+  padding: 6px;
+  z-index: 60;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wx-artifact-menu.open {
+  display: flex;
+}
+
+.wx-artifact-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.wx-artifact-item:hover {
+  background: rgba(37, 211, 102, 0.12);
+}
+
+.wx-artifact-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.wx-artifact-item.active {
+  color: #075e54;
+}
+
+/* WA chat room skin (light theme only): chat background + outgoing bubble. */
+:root:not([data-theme="dark"]) .group-messages {
+  background: #ece5dd;
+}
+
+:root:not([data-theme="dark"]) .group-bubble.user {
+  background: #dcf8c6;
+  color: #111b21;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+:root:not([data-theme="dark"]) .group-bubble.user .md-link {
+  color: #075e54;
+}
+
+:root:not([data-theme="dark"]) .group-bubble.user .md-inline-code {
+  background: rgba(7, 94, 84, 0.12);
+}
+
+/* --- Item 4: FAB + bottom-sheet group modal --- */
+.mobile-im-body {
+  position: relative;
+}
+
+.musk-fab {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: none;
+  background: #25d366;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(7, 94, 84, 0.35);
+  z-index: 40;
+}
+
+.musk-fab:hover {
+  background: #1eb856;
+}
+
+.musk-fab:active {
+  transform: scale(0.96);
+}
+
+.musk-fab svg {
+  width: 24px;
+  height: 24px;
+}
+
+@keyframes musk-sheet-up {
+  from {
+    transform: translateY(48px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.inline-modal.musk-bottom-sheet {
+  justify-content: flex-end;
+  padding: 0;
+}
+
+.inline-modal.musk-bottom-sheet .modal-card.group-modal-card {
+  width: min(560px, 100%);
+  max-height: 88%;
+  border-radius: 20px 20px 0 0;
+  animation: musk-sheet-up 0.25s ease-out;
+}
+
+.wx-desktop > .inline-modal.musk-bottom-sheet {
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.wx-desktop > .inline-modal.musk-bottom-sheet .modal-card.group-modal-card {
+  width: min(620px, 100%);
+  max-height: 88vh;
+  margin: 0;
 }

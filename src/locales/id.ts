@@ -1001,6 +1001,18 @@ export const indonesian = {
   "无": "Tidak ada",
   "总结讨论": "Rangkum diskusi",
   "正在总结…": "Merangkum…",
+  // MusK v2.3 Fase 1: Artefak menu in the group chat header.
+  "Artefak": "Artefak",
+  // MusK v2.3 Fase 1: Indonesian-source keys (no CJK) for the new skin.
+  "Paralel": "Paralel",
+  "Tinjauan": "Tinjauan",
+  "Estafet": "Estafet",
+  "Buat grup chat": "Buat grup chat",
+  "Moderator": "Moderator",
+  "Rangkum diskusi": "Rangkum diskusi",
+  "Merangkum…": "Merangkum…",
+  "Ekspor": "Ekspor",
+  "Ekspor grup chat": "Ekspor grup chat",
   "停止接力": "Hentikan estafet",
   "在线": "Online",
   "离线": "Offline",
