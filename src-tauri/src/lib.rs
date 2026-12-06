@@ -715,14 +715,14 @@ async fn set_app_language(
   let (english, tray_texts) = match language.as_str() {
     "en" => (
       true,
-      ("Show / Hide Window", "Quit MusK", "MusK · AI Account Manager"),
+      ("Show / Hide Window", "Quit Wasis", "Wasis · AI Account Manager"),
     ),
     "id" => (
       true,
       (
         "Tampilkan / Sembunyikan Jendela",
-        "Keluar MusK",
-        "MusK · AI Account Manager",
+        "Keluar Wasis",
+        "Wasis · AI Account Manager",
       ),
     ),
     "zh-CN" => (

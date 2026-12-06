@@ -10575,3 +10575,268 @@ body.wx-col-resizing * {
   max-height: 88vh;
   margin: 0;
 }
+
+/* ===== Wasis v2.4 — MusK→Wasis rebrand, blue theme, WA-style chat room polish =====
+   Blue accent #1677FF / #0088CC replaces the WA greens from Fase 1 (buttons,
+   active tab, filter chips, FAB, mode badge, role badge, outgoing bubble).
+   Status greens are untouched on purpose: online dots, quota-ok ring and
+   "ok" pills still mean healthy/online, they are not brand accents. */
+
+/* Blue accent variables (light + dark, desktop + mobile). */
+.desktop-shell.wx-desktop {
+  --wx-accent: #1677ff;
+  --wx-accent-hover: #0e63d8;
+  --wx-rail-active: #1677ff;
+  --wx-bubble-user: #d9e8ff;
+}
+
+:root[data-theme="dark"] .desktop-shell.wx-desktop {
+  --wx-accent: #1677ff;
+  --wx-accent-hover: #3b8bff;
+  --wx-rail-active: #1677ff;
+  --wx-bubble-user: #1e4a7a;
+}
+
+.wx-mobile {
+  --wx-mob-accent: #1677ff;
+  --wx-mob-bubble-user: #d9e8ff;
+}
+
+:root[data-theme="dark"] .wx-mobile {
+  --wx-mob-accent: #1677ff;
+  --wx-mob-bubble-user: #1e4a7a;
+}
+
+/* Mode badge + brand tags: blue instead of WA green. */
+.wx-brand-tag.wx-mode-badge {
+  background: rgba(22, 119, 255, 0.14);
+  color: #0b5bd3;
+}
+
+:root[data-theme="dark"] .wx-brand-tag.wx-mode-badge {
+  color: #6ea8ff;
+}
+
+.wx-brand-tag.group,
+.wx-brand-tag.proto {
+  color: #1677ff;
+}
+
+/* Active filter chip: blue. */
+.wx-chat-filter-bar .wx-chat-filter-pill.active {
+  background: #1677ff;
+}
+
+/* Role badge + Artefak menu: blue. */
+.group-role-badge {
+  background: rgba(22, 119, 255, 0.12);
+  color: #0b5bd3;
+}
+
+.group-role-badge.moderator {
+  background: #1677ff;
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .group-role-badge {
+  color: #6ea8ff;
+  background: rgba(22, 119, 255, 0.18);
+}
+
+#group-artifacts-btn {
+  background: #1677ff;
+  color: #ffffff;
+  border-color: transparent;
+}
+
+#group-artifacts-btn:hover {
+  background: #0e63d8;
+}
+
+.wx-artifact-item:hover {
+  background: rgba(22, 119, 255, 0.1);
+}
+
+.wx-artifact-item.active {
+  color: #0b5bd3;
+}
+
+/* Chat background: WA warm cream. Outgoing bubble: light blue. */
+:root:not([data-theme="dark"]) .group-messages {
+  background: #efeae2;
+}
+
+:root:not([data-theme="dark"]) .group-bubble.user {
+  background: #d9e8ff;
+  color: #111b21;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+:root:not([data-theme="dark"]) .group-bubble.user .md-link {
+  color: #0b5bd3;
+}
+
+:root:not([data-theme="dark"]) .group-bubble.user .md-inline-code {
+  background: rgba(22, 119, 255, 0.12);
+}
+
+/* FAB + (create group): blue, bottom-right. */
+.musk-fab {
+  background: #1677ff;
+  box-shadow: 0 4px 14px rgba(22, 119, 255, 0.35);
+}
+
+.musk-fab:hover {
+  background: #0e63d8;
+}
+
+/* --- Chat room: sender name + relay badge inside the bubble --- */
+.group-bubble-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.group-bubble-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.group-bubble-meta .group-msg-time {
+  font-size: 11px;
+}
+
+/* --- Chat room: group name opens Group Info; subtext under the name --- */
+.wx-mob-group-ident,
+.wx-group-title-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.wx-mob-group-ident .group-chat-title,
+.wx-group-title-btn .group-chat-title {
+  max-width: 100%;
+}
+
+.wx-mob-group-sub,
+.wx-group-sub {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--wx-mob-sub, var(--text-muted));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.wx-group-sub {
+  color: var(--text-muted);
+}
+
+/* --- Chat room: WA-style floating input row (group composer, mobile) --- */
+.group-input-capsule {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.group-input-capsule .group-chat-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Send button: text label on desktop, round icon button on mobile. */
+#group-send-btn .group-send-icon {
+  display: none;
+}
+
+#group-send-btn .group-send-label {
+  display: inline;
+}
+
+.mobile-shell .group-composer:not(.cue-direct-composer) {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+}
+
+.mobile-shell .group-composer:not(.cue-direct-composer) .group-input-row {
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.mobile-shell .group-composer:not(.cue-direct-composer) .group-input-capsule {
+  background: var(--wx-mob-surface);
+  border: 1px solid var(--wx-mob-divider);
+  border-radius: 24px;
+  padding: 3px 12px 3px 3px;
+}
+
+.mobile-shell .group-composer:not(.cue-direct-composer) .group-input-capsule .group-chat-input {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 8px 2px;
+  min-height: 34px;
+}
+
+.mobile-shell .group-composer:not(.cue-direct-composer) .group-input-capsule .group-chat-input:focus {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.mobile-shell .group-composer:not(.cue-direct-composer) .group-input-capsule .direct-attach-btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--wx-mob-sub);
+}
+
+.mobile-shell #group-send-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mobile-shell #group-send-btn .group-send-label {
+  display: none;
+}
+
+.mobile-shell #group-send-btn .group-send-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mobile-shell #group-send-btn .group-send-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Same nav-bar clearance for the 1:1 direct composer at viewport bottom. */
+.wx-mobile .direct-fullscreen-overlay .group-composer {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+}

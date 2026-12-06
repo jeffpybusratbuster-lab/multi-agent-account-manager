@@ -1,5 +1,5 @@
 {
-  "default": "../../public/logos/app-logo.svg",
-  "bg_color": "#1556E8",
+  "default": "../../public/logos/wasis-icon-white.png",
+  "bg_color": "#1677FF",
   "android_fg": "android-foreground.svg"
 }

@@ -202,7 +202,9 @@ type ModalMode =
       selectedMembers: AccountKey[];
       // MusK v2.1: group settings chosen at creation time (and editable
       // later via the same dialog): workflow mode, free chat, moderator.
+      // Wasis v2.4: hop limit travels with the same dialog when editing.
       workflowModeDraft: GroupWorkflowMode;
+      maxRelayHopsDraft: number;
       freeChatDraft: boolean;
       moderatorDraft: AccountKey | null;
       error?: string;
@@ -708,6 +710,7 @@ const ICON_WIN_MAX = `<svg width="10" height="10" viewBox="0 0 12 12" fill="none
 const ICON_WIN_CLOSE = `<svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>`;
 const ICON_DASHBOARD = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>`;
 const ICON_TEMPLATE = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>`;
+const ICON_SEND = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>`;
 const ICON_HISTORY = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>`;
 
 const CUSTOM_SITE_PRESETS: Array<{ name: string; shortName: string; entryUrl: string; allowedHosts: string }> = [
@@ -2050,7 +2053,9 @@ async function openCommunityModal(force = false): Promise<void> {
 }
 
 function renderAppLogoSvg(className: string): string {
-  return `<svg class="${className}" viewBox="0 0 512 512" aria-label="MusK" role="img"><rect x="20" y="20" width="472" height="472" rx="112" fill="#1556E8"/><rect x="127" y="130" width="302" height="210" rx="36" fill="#65DED0"/><rect x="83" y="172" width="302" height="210" rx="36" fill="#F7FAFF"/><circle cx="234" cy="247" r="33" fill="#1556E8"/><path d="M 167 333 C 167 308 190 290 220 290 H 248 C 278 290 301 308 301 333 Q 301 342 292 342 H 176 Q 167 342 167 333 Z" fill="#1556E8"/></svg>`;
+  // Wasis v2.4: blue gradient W on a white rounded tile (matches the chosen
+  // app icon wasis-icon-white.png).
+  return `<svg class="${className}" viewBox="0 0 512 512" aria-label="Wasis" role="img"><defs><linearGradient id="wasis-w-inline" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1677FF"/><stop offset="1" stop-color="#0088CC"/></linearGradient></defs><rect x="20" y="20" width="472" height="472" rx="112" fill="#ffffff" stroke="#e5e7eb" stroke-width="4"/><path d="M 128 142 L 186 372 L 256 214 L 326 372 L 384 142" fill="none" stroke="url(#wasis-w-inline)" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
 
 function renderDesktopLeftRail(state: ManagerSnapshot): string {
@@ -2187,6 +2192,21 @@ function groupWorkflowModeLabel(mode: GroupWorkflowMode | undefined): string {
   if (mode === "parallel") return t("Paralel");
   if (mode === "review") return t("Tinjauan");
   return t("Estafet");
+}
+
+// Wasis v2.4: one-line header subtext under the group name — members + mode,
+// e.g. "Miu, Jarwo, Sopo • Estafet A2A (2 lompatan)".
+function groupHeaderSubtext(state: ManagerSnapshot, group: GroupChatRecord): string {
+  const names = group.members
+    .map((m) => resolveMemberMeta(state, m).alias)
+    .filter(Boolean)
+    .join(", ");
+  const mode = group.workflowMode ?? "a2a_relay";
+  const modeText =
+    mode === "a2a_relay"
+      ? t("Estafet A2A ({0} lompatan)", group.maxRelayHops ?? 2)
+      : groupWorkflowModeLabel(mode);
+  return names ? `${names} • ${modeText}` : modeText;
 }
 
 function groupModeBadgeHtml(group: GroupChatRecord): string {
@@ -5193,6 +5213,16 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                 <button class="workflow-mode-btn ${gModal.workflowModeDraft === "a2a_relay" ? "active" : ""}" data-modal-workflow-mode="a2a_relay" type="button" ${saving ? "disabled" : ""}>${tHtml("接力")}</button>
               </div>
             </div>
+            ${gModal.group ? `
+            <div class="group-setting-row" id="modal-group-hops-row" ${gModal.workflowModeDraft === "a2a_relay" ? "" : `style="display:none"`}>
+              <span class="group-setting-label">${tHtml("接力上限")}</span>
+              <div class="workflow-hops-group">
+                <button class="workflow-hop-btn ${gModal.maxRelayHopsDraft === 1 ? "active" : ""}" data-modal-relay-hops="1" type="button" ${saving ? "disabled" : ""}>1</button>
+                <button class="workflow-hop-btn ${gModal.maxRelayHopsDraft === 2 ? "active" : ""}" data-modal-relay-hops="2" type="button" ${saving ? "disabled" : ""}>2</button>
+                <button class="workflow-hop-btn ${gModal.maxRelayHopsDraft === 3 ? "active" : ""}" data-modal-relay-hops="3" type="button" ${saving ? "disabled" : ""}>3</button>
+              </div>
+            </div>
+            ` : ""}
             <label class="group-setting-row" title="${tHtml("自由聊天")}">
               <input id="modal-group-free-chat-toggle" type="checkbox" ${gModal.freeChatDraft ? "checked" : ""} ${saving ? "disabled" : ""} />
               <span>${tHtml("自由聊天")}</span>
@@ -6369,7 +6399,6 @@ function renderMobileQuickMenu(state: ManagerSnapshot): string {
   return `
     <div id="mobile-quick-backdrop" class="mobile-quick-backdrop"></div>
     <div class="mobile-quick-menu" role="menu">
-      <button class="mobile-quick-item" data-quick-action="create-group" type="button">${ICON_GROUP}<span>${tHtml("发起群聊")}</span></button>
       ${enabledProviders
         .map(
           (p) =>
@@ -6532,7 +6561,6 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
               <span class="wx-chat-preview ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(preview)}</span>
               ${quotaPctHtml(acc, quotaState)}
             </div>
-            ${renderSidebarQuotaStrip(acc, sidebarQuota)}
           </div>
         </div>
       `,
@@ -6655,11 +6683,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">MusK</div>
-      <div class="mobile-im-header-actions">
-        <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">${ICON_PLUS}</button>
-      </div>
-      ${renderMobileQuickMenu(state)}
+      <div class="mobile-im-title">Wasis</div>
     </div>
     <div class="mobile-search-bar wx-mob-search-bar">
       <span class="mobile-search-icon">${ICON_SEARCH}</span>
@@ -6887,7 +6911,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
         <div class="me-profile-card">
           ${renderAppLogoSvg("me-profile-logo")}
           <div class="me-profile-meta">
-            <div class="me-profile-name">MusK</div>
+            <div class="me-profile-name">Wasis</div>
             <div class="me-profile-sub">${tHtml("{0} 个账号 · {1} 个群聊 · {2} 个 API/CLI", state.accounts.length, state.groupChats.length, extCount)}</div>
           </div>
         </div>
@@ -8097,6 +8121,7 @@ async function openCreateGroupModal(state: ManagerSnapshot): Promise<void> {
     nameDraft: t("群聊 {0}", state.groupChats.length + 1),
     selectedMembers: [],
     workflowModeDraft: "a2a_relay",
+    maxRelayHopsDraft: 2,
     freeChatDraft: false,
     moderatorDraft: null,
   });
@@ -8109,6 +8134,7 @@ async function openEditGroupModal(group: GroupChatRecord): Promise<void> {
     nameDraft: group.name,
     selectedMembers: group.members.map((m) => ({ providerId: m.providerId, uuid: m.uuid })),
     workflowModeDraft: group.workflowMode ?? "a2a_relay",
+    maxRelayHopsDraft: group.maxRelayHops ?? 2,
     freeChatDraft: group.freeChat ?? false,
     moderatorDraft: group.moderator ? { providerId: group.moderator.providerId, uuid: group.moderator.uuid } : null,
   });
@@ -8801,9 +8827,25 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                       : msg.status === "error"
                         ? `<span class="group-status-pill err">${tHtml("发送受阻")}</span>`
                         : "";
-            const stagePill = msg.stageLabel
+            // Wasis v2.4: the A2A Relay #N badge lives INSIDE the bubble
+            // (bottom-right meta row, next to the time). Other stage pills
+            // (Summary, …) stay in the head row above the bubble.
+            const isRelayStage = (msg.stageLabel ?? "").startsWith("A2A Relay");
+            const relayPill = isRelayStage
               ? `<span class="group-stage-pill">${escapeHtml(groupStageDisplayLabel(msg.stageLabel))}</span>`
               : "";
+            const stagePill =
+              msg.stageLabel && !isRelayStage
+                ? `<span class="group-stage-pill">${escapeHtml(groupStageDisplayLabel(msg.stageLabel))}</span>`
+                : "";
+            const headPills = [
+              meta ? `<span class="group-provider-tag">${escapeHtml(meta.providerShort)}</span>` : "",
+              msg.autoRoutedChannel ? `<span class="group-auto-pill" title="${tHtml("由渠道按剩余额度自动选号")}">${tHtml("自动选号")}</span>` : "",
+              stagePill,
+              statusPill,
+            ]
+              .filter(Boolean)
+              .join("");
             // MusK v2.3 Fase 1: role badge next to the sender name in group
             // mode — Moderator badge for the group moderator, otherwise the
             // member's saved role from group.memberRoles.
@@ -8902,16 +8944,17 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                   ${renderMemberAvatarNode(state, meta?.acc, senderDisplayName, "", meta?.ext?.kind, senderKey ? accountColorForKey(senderKey) : undefined)}
                 </button>
                 <div class="group-msg-col">
-                  <div class="group-msg-head">
-                    <span class="group-msg-name" ${senderKey ? `style="color:${accountColorForKey(senderKey)}"` : ""}>${escapeHtml(senderDisplayName)}</span>
-                    ${roleBadgeHtml}
-                    ${meta ? `<span class="group-provider-tag">${escapeHtml(meta.providerShort)}</span>` : ""}
-                    ${msg.autoRoutedChannel ? `<span class="group-auto-pill" title="${tHtml("由渠道按剩余额度自动选号")}">${tHtml("自动选号")}</span>` : ""}
-                    ${stagePill}
-                    ${statusPill}
-                  </div>
+                  ${headPills ? `<div class="group-msg-head">${headPills}</div>` : ""}
                   <div class="group-bubble assistant ${msg.status === "needs_auth" ? "needs-auth" : msg.status === "error" ? "has-error" : ""}">
+                    <div class="group-bubble-name">
+                      <span class="group-msg-name" ${senderKey ? `style="color:${accountColorForKey(senderKey)}"` : ""}>${escapeHtml(senderDisplayName)}</span>
+                      ${roleBadgeHtml}
+                    </div>
                     ${bodyContent}
+                    <div class="group-bubble-meta">
+                      ${relayPill}
+                      <span class="group-msg-time">${escapeHtml(formatShortTime(msg.createdAtMs))}</span>
+                    </div>
                     ${authCard}
                     ${pinHoverAction}
                   </div>
@@ -8965,7 +9008,10 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
       <div class="group-header-main" data-wx-drag="1">
         <div class="group-header-title-row" data-wx-drag="1">
           ${renderDesktopPaneToggleGroup()}
-          <h2 class="group-chat-title">${escapeHtml(activeGroup.name)}</h2>
+          <button class="wx-group-title-btn" data-open-group-info type="button" title="${tHtml("Info grup")}">
+            <span class="group-chat-title">${escapeHtml(activeGroup.name)}</span>
+            <span class="wx-group-sub">${escapeHtml(groupHeaderSubtext(state, activeGroup))}</span>
+          </button>
           <span class="wx-group-count-txt">(${activeGroup.members.length})</span>
         </div>
       </div>
@@ -8988,8 +9034,10 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
       <div class="wx-mob-group-top-row">
         <div class="wx-mob-group-left">
           <button id="mobile-group-back-btn" class="ghost-icon-btn mobile-chat-back-btn" type="button" title="${tHtml("返回消息列表")}">←</button>
-          <h2 class="group-chat-title wx-mob-group-title">${escapeHtml(activeGroup.name)}</h2>
-          <span class="wx-group-count-txt">(${activeGroup.members.length})</span>
+          <button class="wx-mob-group-ident" data-open-group-info type="button" title="${tHtml("Info grup")}">
+            <span class="group-chat-title wx-mob-group-title">${escapeHtml(activeGroup.name)}</span>
+            <span class="wx-mob-group-sub">${escapeHtml(groupHeaderSubtext(state, activeGroup))}</span>
+          </button>
         </div>
         <div class="wx-mob-group-right">
           <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
@@ -9145,23 +9193,6 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           }
           `
             : `
-        <div class="group-workflow-bar">
-          <div class="workflow-mode-group">
-            <span class="workflow-label">${tHtml("模式")}</span>
-            <button class="workflow-mode-btn ${workflowMode === "parallel" ? "active" : ""}" data-workflow-mode="parallel" type="button">${tHtml("并行")}</button>
-            <button class="workflow-mode-btn ${workflowMode === "review" ? "active" : ""}" data-workflow-mode="review" type="button">${tHtml("评审流")}</button>
-            <button class="workflow-mode-btn ${workflowMode === "a2a_relay" ? "active" : ""}" data-workflow-mode="a2a_relay" type="button">${tHtml("A2A接力")}</button>
-          </div>
-          ${workflowMode === "a2a_relay" ? `
-            <div class="workflow-hops-group">
-              <span class="workflow-label">${tHtml("接力上限")}</span>
-              <button class="workflow-hop-btn ${maxRelayHops === 1 ? "active" : ""}" data-relay-hops="1" type="button">${tHtml("1跳")}</button>
-              <button class="workflow-hop-btn ${maxRelayHops === 2 ? "active" : ""}" data-relay-hops="2" type="button">${tHtml("2跳")}</button>
-              <button class="workflow-hop-btn ${maxRelayHops === 3 ? "active" : ""}" data-relay-hops="3" type="button">${tHtml("3跳")}</button>
-            </div>
-          ` : ""}
-          ${a2aOptionsHtml}
-        </div>
         <div class="group-target-chips grouped">
           <button class="group-target-chip ${selectedTargets.length === 0 && selectedAutoIds.length === 0 ? "active" : ""}" data-group-target="all" type="button">${tHtml("全体成员")}</button>
           ${targetCategories
@@ -9224,15 +9255,17 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <div id="group-mention-menu" class="group-mention-menu" hidden></div>
           <div id="group-slash-menu" class="group-mention-menu slash-menu" hidden></div>
           <div class="group-input-row">
-            <button id="group-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Prompt 快捷指令模板（输入 / 呼出）")}">${ICON_TEMPLATE}</button>
-            <textarea
-              id="group-chat-input"
-              class="group-chat-input"
-              rows="${isMobilePlatform(state.platform) ? 1 : 2}"
-              maxlength="4000"
-              placeholder="${isMobilePlatform(state.platform) ? t("输入消息，@ 点名，/ 调出模板…") : t("输入消息，输入 @ 可点名成员，输入 / 可调出提示词模板（Enter 发送，Shift+Enter 换行）")}"
-            >${escapeHtml(draftVal)}</textarea>
-            <button id="group-send-btn" class="btn primary group-send-btn" type="button" ${groupSending ? "disabled" : ""}>${groupSending ? t("发送中…") : t("发送")}</button>
+            <div class="group-input-capsule">
+              <button id="group-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Prompt 快捷指令模板（输入 / 呼出）")}">${ICON_TEMPLATE}</button>
+              <textarea
+                id="group-chat-input"
+                class="group-chat-input"
+                rows="${isMobilePlatform(state.platform) ? 1 : 2}"
+                maxlength="4000"
+                placeholder="${isMobilePlatform(state.platform) ? t("Ketik perintah atau / ...") : t("输入消息，输入 @ 可点名成员，输入 / 可调出提示词模板（Enter 发送，Shift+Enter 换行）")}"
+              >${escapeHtml(draftVal)}</textarea>
+            </div>
+            <button id="group-send-btn" class="btn primary group-send-btn" type="button" ${groupSending ? "disabled" : ""}><span class="group-send-icon">${ICON_SEND}</span><span class="group-send-label">${groupSending ? t("发送中…") : t("发送")}</span></button>
           </div>
         </div>
       </div>
@@ -10169,6 +10202,20 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   });
 
+  // Wasis v2.4: tapping the group name in the header opens the same
+  // group-settings dialog (Group Info entry point). The "..." menu entry
+  // above keeps working too.
+  document.querySelectorAll("[data-open-group-info]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const activeGroup = state.activeGroupId
+        ? state.groupChats.find((g) => g.id === state.activeGroupId)
+        : undefined;
+      if (activeGroup) {
+        await openEditGroupModal(activeGroup);
+      }
+    });
+  });
+
   document.querySelector("#group-clear-msgs-btn")?.addEventListener("click", async () => {
     if (!state.activeGroupId) return;
     await callCommand("clear_group_messages", { groupId: state.activeGroupId });
@@ -10205,7 +10252,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const stamp = new Date().toISOString().slice(0, 10);
       const safeName = activeGroup.name.replace(/[\\/:*?"<>|]/g, "-").trim() || "group";
       void exportConversationMarkdown(
-        `musK-group-${safeName}-${stamp}.md`,
+        `wasis-group-${safeName}-${stamp}.md`,
         t("群聊：{0}", activeGroup.name),
         activeGroup.messages,
         undefined,
@@ -13812,6 +13859,22 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       document.querySelectorAll("[data-modal-workflow-mode]").forEach((b) => {
         b.classList.toggle("active", b === btn);
       });
+      // Wasis v2.4: the hop-limit row only applies to Estafet A2A.
+      const hopsRow = document.querySelector<HTMLElement>("#modal-group-hops-row");
+      if (hopsRow) hopsRow.style.display = mode === "a2a_relay" ? "" : "none";
+    });
+  });
+
+  // Wasis v2.4: hop-limit picker in the group settings dialog (edit only).
+  document.querySelectorAll<HTMLButtonElement>("[data-modal-relay-hops]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "group" || modal.saving) return;
+      const hops = Number(btn.dataset.modalRelayHops ?? "2");
+      if (!Number.isFinite(hops) || hops < 1 || hops > 3) return;
+      modal.maxRelayHopsDraft = hops;
+      document.querySelectorAll("[data-modal-relay-hops]").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
     });
   });
 
@@ -14489,6 +14552,24 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
             freeChat: currentModal.freeChatDraft,
             moderator: currentModal.moderatorDraft,
           });
+          // Wasis v2.4: hop limit lives in this same dialog but travels on
+          // the existing update_group_workflow command (update_group_chat
+          // has no hops field) — same command the old bottom panel used.
+          if (
+            saved &&
+            currentModal.workflowModeDraft === "a2a_relay" &&
+            currentModal.maxRelayHopsDraft !== (currentModal.group.maxRelayHops ?? 2)
+          ) {
+            const hopsSaved = await callCommand("update_group_workflow", {
+              groupId: currentModal.group.id,
+              workflowMode: currentModal.workflowModeDraft,
+              maxRelayHops: currentModal.maxRelayHopsDraft,
+            });
+            if (!hopsSaved) {
+              saved = false;
+              currentModal.error = t("设置未保存，请重试");
+            }
+          }
         } else {
           viewMode = "groups";
           saved = await callCommand("create_group_chat", {

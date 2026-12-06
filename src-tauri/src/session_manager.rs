@@ -23190,7 +23190,7 @@ impl SessionManager {
         .filter(|m| *m != member_key)
         .filter_map(|m| Self::resolve_member_alias_locked(&locked, m))
         .collect::<Vec<_>>()
-        .join("、");
+        .join(", ");
       if !other_names.is_empty() {
         user_sections.push(format!(
           "[Relay Marker Instructions]\nIf a follow-up review is needed, you may append an @mention at the end of your reply (optional: {other_names}); if no relay is needed, do not write @."
