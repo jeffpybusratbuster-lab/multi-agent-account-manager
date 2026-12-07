@@ -4720,6 +4720,32 @@ struct DotOAuthPending {
 
 const MAX_PROTOCOL_AUTO_APPROVALS: usize = 6;
 
+// Wasis v2.10: text-stability turn completion for A2A relay turns.
+// The protocol stream only returns on its own done signal, an idle
+// timeout, or the hard deadline (see protocol_muse.rs), so a reply whose
+// text is already fully displayed can keep its turn in Streaming state
+// — and the "sedang menyusun" indicator on screen — for a long time.
+// The session-manager side therefore treats a non-empty reply text that
+// stops changing as a completed turn instead of waiting for the stream
+// to return. A2A_TEXT_STABLE_FINISH_MS is the silence after the last
+// text change that commits the turn; A2A_TEXT_STABLE_LOG_MS only marks
+// the diagnostic TEXT_STABILIZED timestamp; A2A_TURN_WATCH_TICK_MS is
+// the reconciliation poll interval.
+const A2A_TEXT_STABLE_FINISH_MS: u64 = 2500;
+const A2A_TEXT_STABLE_LOG_MS: u64 = 1500;
+const A2A_TURN_WATCH_TICK_MS: u64 = 500;
+
+/// Wasis v2.10: shared per-turn watch state for a protocol-streamed relay
+/// turn. The progress forwarder records every partial here; the stability
+/// watchdog reads it on every tick to reconcile the stored message content
+/// and to decide the turn is finished once the text stops changing.
+struct ProtocolTurnWatch {
+  last_text: String,
+  last_change_ms: u64,
+  first_chunk_logged: bool,
+  stabilized_logged: bool,
+}
+
 fn merge_protocol_reply_text(base: &str, incoming: &str) -> String {
   if base.trim().is_empty() {
     incoming.to_string()
@@ -22271,6 +22297,93 @@ impl SessionManager {
     serde_json::from_str::<serde_json::Value>(&raw).ok()
   }
 
+  /// Wasis v2.10: the single atomic gate that finishes an A2A relay turn
+  /// (turnId = the turn's message id). In one store lock it (a) stores
+  /// the final text, (b) clears the composing state (status -> Done,
+  /// which hides the "sedang menyusun" bar and the in-bubble typing
+  /// badge), persists, and emits a snapshot. The caller returns the
+  /// stored text up the chain, which is what dispatches the next relay
+  /// hop — so no hop can start before this gate has cleared the previous
+  /// turn. A turn can only be finished once: an already-Done turn returns
+  /// its stored text unchanged, and an Error/NeedsAuth turn is never
+  /// resurrected by a late completion. Returns None only when the
+  /// message no longer exists or the turn already failed.
+  async fn finish_agent_turn(
+    &self,
+    app: &AppHandle,
+    group_id: &str,
+    msg_id: &str,
+    final_text: &str,
+  ) -> Option<String> {
+    let (snap_opt, notify_info, committed) = {
+      let mut locked = self.inner.lock().await;
+      let Some(g) = locked
+        .store
+        .group_chats
+        .iter_mut()
+        .find(|g| g.id == group_id)
+      else {
+        return None;
+      };
+      let group_name = g.name.clone();
+      let Some(m) = g.messages.iter_mut().find(|m| m.id == msg_id) else {
+        return None;
+      };
+      if matches!(
+        m.status,
+        GroupReplyStatus::Error | GroupReplyStatus::NeedsAuth
+      ) {
+        return None;
+      }
+      if m.status == GroupReplyStatus::Done {
+        return Some(m.content.clone());
+      }
+      let prev_status = m.status;
+      let stored = if final_text.trim().is_empty() {
+        m.content.clone()
+      } else {
+        final_text.to_string()
+      };
+      m.content = stored.clone();
+      m.status = GroupReplyStatus::Done;
+      m.error = None;
+      let has_content = !m.content.trim().is_empty() || !m.media.is_empty();
+      let notify_info = if prev_status != GroupReplyStatus::Done
+        && m.role == "assistant"
+        && has_content
+      {
+        let preview = Self::format_notification_preview(&m.content, !m.media.is_empty());
+        Some((format!("{group_name} · {}", m.sender_name), preview))
+      } else {
+        None
+      };
+      let _ = save_store_atomic(&locked.store_path, &locked.store);
+      self.mark_store_dirty();
+      (
+        Some(Self::snapshot_from_locked(&locked)),
+        notify_info,
+        stored,
+      )
+    };
+
+    if let Some(snap) = snap_opt {
+      self.emit_snapshot(app, &snap);
+      if let Some((title, body)) = notify_info {
+        self
+          .notify_ai_reply(app, "group", title, body, None, None, Some(group_id.to_string()))
+          .await;
+      }
+    }
+    eprintln!(
+      "[a2a-relay] group={} turn={} TURN_COMMITTED_AND_CLEARED ts_ms={} reply_chars={}",
+      group_id,
+      msg_id,
+      now_ms(),
+      committed.chars().count()
+    );
+    Some(committed)
+  }
+
   async fn update_group_message_state(
     &self,
     app: &AppHandle,
@@ -22291,6 +22404,15 @@ impl SessionManager {
         return false;
       };
       let prev_status = m.status;
+      // Wasis v2.10: Done is terminal for a group reply. A late event
+      // (e.g. a buffered protocol partial draining after the stability
+      // watchdog already finished the turn) must never flip a finished
+      // message back to an active state and resurrect the typing
+      // indicator, nor regress its content. A Done -> Done refresh is
+      // still allowed below.
+      if prev_status == GroupReplyStatus::Done && status != GroupReplyStatus::Done {
+        return true;
+      }
       let mut changed = prev_status != status;
       m.status = status;
       if let Some(content) = content_opt {
@@ -23352,13 +23474,45 @@ impl SessionManager {
       )
       .await;
 
+    // Wasis v2.10: per-turn watch shared by the progress forwarder and
+    // the stability watchdog below (items 1+2). The forwarder records
+    // every partial here; the watchdog polls the watch every 500 ms,
+    // reconciles the stored message content, and finishes the turn once
+    // the text stops changing instead of waiting for the protocol stream
+    // to return on its own (idle 75 s / hard 240 s in protocol_muse.rs).
+    let watch = Arc::new(std::sync::Mutex::new(ProtocolTurnWatch {
+      last_text: String::new(),
+      last_change_ms: 0,
+      first_chunk_logged: false,
+      stabilized_logged: false,
+    }));
+
     let (prog_tx, mut prog_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let mgr_prog = Arc::clone(self);
     let app_prog = app.clone();
     let gid_prog = group_id.to_string();
     let mid_prog = msg_id.to_string();
+    let watch_fwd = Arc::clone(&watch);
     let fwd_handle = tauri::async_runtime::spawn(async move {
       while let Some(partial) = prog_rx.recv().await {
+        if !partial.trim().is_empty() {
+          if let Ok(mut w) = watch_fwd.lock() {
+            if !w.first_chunk_logged {
+              w.first_chunk_logged = true;
+              eprintln!(
+                "[a2a-relay] group={} turn={} FIRST_CHUNK_RECEIVED ts_ms={} chars={}",
+                gid_prog,
+                mid_prog,
+                now_ms(),
+                partial.chars().count()
+              );
+            }
+            if partial != w.last_text {
+              w.last_text = partial.clone();
+              w.last_change_ms = now_ms();
+            }
+          }
+        }
         let _ = mgr_prog
           .update_group_message_state(
             &app_prog,
@@ -23373,70 +23527,187 @@ impl SessionManager {
       }
     });
 
-    let initial_outcome = if member_key.provider_id.is_hark() {
-      crate::protocol_hark::send_and_poll_reply(
-        proxy_url.as_ref(),
-        &cookie_header,
-        timezone.as_deref(),
-        &prompt,
-        &[],
-        bound_thread_url.as_deref(),
-        Some(prog_tx.clone()),
-      )
-      .await
-    } else if member_key.provider_id.is_cue() {
-      crate::protocol_cue::send_and_stream_reply(
-        proxy_url.as_ref(),
-        &cookie_header,
-        timezone.as_deref(),
-        &prompt,
-        bound_thread_url.as_deref(),
-        Some(prog_tx.clone()),
-      )
-      .await
-    } else if member_key.provider_id.is_xiaodou() {
-      crate::protocol_xiaodou::send_and_stream_reply(
-        proxy_url.as_ref(),
-        &cookie_header,
-        &prompt,
-        false,
-        Some(prog_tx.clone()),
-      )
-      .await
-    } else if member_key.provider_id.is_dot() {
-      crate::protocol_dot::send_and_stream_reply_with_profile(
-        &dot_profile_dir,
-        proxy_url.as_ref(),
-        &cookie_header,
-        &prompt,
-        bound_thread_url.as_deref(),
-        Some(prog_tx.clone()),
-      )
-      .await
-    } else {
-      crate::protocol_muse::send_and_stream_reply(
-        proxy_url.as_ref(),
-        &cookie_header,
-        &prompt,
-        &[],
-        Some(prog_tx.clone()),
-      )
-      .await
+    eprintln!(
+      "[a2a-relay] group={} turn={} hop={} member={} TURN_DISPATCHED ts_ms={}",
+      group_id,
+      msg_id,
+      hop_depth,
+      member_key.uuid,
+      now_ms()
+    );
+
+    // Race the protocol stream against the text-stability watchdog. The
+    // stream future is dropped when the watchdog wins, which closes the
+    // progress channel; buffered partials still drain through the
+    // forwarder, and update_group_message_state ignores them once the
+    // turn is Done, so a late chunk can never resurrect the typing
+    // indicator. There is no DOM on the mobile protocol path, so the
+    // "Stop button gone" branch does not apply here (the desktop poll
+    // JS already uses it).
+    enum RacedTurnOutcome {
+      Protocol(crate::protocol_client::ProtocolOutcome<crate::protocol_client::ProtocolReply>),
+      Stable(String),
+    }
+    let raced = {
+      let send_fut = async {
+        let initial_outcome = if member_key.provider_id.is_hark() {
+          crate::protocol_hark::send_and_poll_reply(
+            proxy_url.as_ref(),
+            &cookie_header,
+            timezone.as_deref(),
+            &prompt,
+            &[],
+            bound_thread_url.as_deref(),
+            Some(prog_tx.clone()),
+          )
+          .await
+        } else if member_key.provider_id.is_cue() {
+          crate::protocol_cue::send_and_stream_reply(
+            proxy_url.as_ref(),
+            &cookie_header,
+            timezone.as_deref(),
+            &prompt,
+            bound_thread_url.as_deref(),
+            Some(prog_tx.clone()),
+          )
+          .await
+        } else if member_key.provider_id.is_xiaodou() {
+          crate::protocol_xiaodou::send_and_stream_reply(
+            proxy_url.as_ref(),
+            &cookie_header,
+            &prompt,
+            false,
+            Some(prog_tx.clone()),
+          )
+          .await
+        } else if member_key.provider_id.is_dot() {
+          crate::protocol_dot::send_and_stream_reply_with_profile(
+            &dot_profile_dir,
+            proxy_url.as_ref(),
+            &cookie_header,
+            &prompt,
+            bound_thread_url.as_deref(),
+            Some(prog_tx.clone()),
+          )
+          .await
+        } else {
+          crate::protocol_muse::send_and_stream_reply(
+            proxy_url.as_ref(),
+            &cookie_header,
+            &prompt,
+            &[],
+            Some(prog_tx.clone()),
+          )
+          .await
+        };
+        auto_resolve_protocol_approvals(
+          &member_key.provider_id,
+          proxy_url.as_ref(),
+          &cookie_header,
+          bound_thread_url.as_deref(),
+          &self.auto_approve,
+          true,
+          initial_outcome,
+          Some(prog_tx),
+        )
+        .await
+      };
+      tokio::pin!(send_fut);
+      loop {
+        tokio::select! {
+          out = &mut send_fut => break RacedTurnOutcome::Protocol(out),
+          _ = tokio::time::sleep(tokio::time::Duration::from_millis(A2A_TURN_WATCH_TICK_MS)) => {
+            let (last_text, last_change_ms, stabilized_logged) = {
+              let Ok(w) = watch.lock() else { continue; };
+              (w.last_text.clone(), w.last_change_ms, w.stabilized_logged)
+            };
+            if last_text.trim().is_empty() || last_change_ms == 0 {
+              continue;
+            }
+            // Item 2: reconcile — compare the stored text of this turn's
+            // last message against the latest partial. If the stored copy
+            // still holds an older slice, push the newest text now
+            // instead of waiting for the next pushed partial.
+            let stored_text = {
+              let locked = self.inner.lock().await;
+              locked
+                .store
+                .group_chats
+                .iter()
+                .find(|g| g.id == group_id)
+                .and_then(|g| g.messages.iter().find(|m| m.id == msg_id))
+                .map(|m| m.content.clone())
+            };
+            if let Some(stored) = stored_text {
+              if stored != last_text {
+                let _ = self
+                  .update_group_message_state(
+                    app,
+                    group_id,
+                    msg_id,
+                    GroupReplyStatus::Streaming,
+                    Some(last_text.clone()),
+                    None,
+                    false,
+                  )
+                  .await;
+              }
+            }
+            let stable_ms = now_ms().saturating_sub(last_change_ms);
+            if stable_ms >= A2A_TEXT_STABLE_LOG_MS && !stabilized_logged {
+              if let Ok(mut w) = watch.lock() {
+                w.stabilized_logged = true;
+              }
+              eprintln!(
+                "[a2a-relay] group={} turn={} TEXT_STABILIZED ts_ms={} stable_ms={} chars={}",
+                group_id,
+                msg_id,
+                now_ms(),
+                stable_ms,
+                last_text.chars().count()
+              );
+            }
+            // Item 1: non-empty text, unchanged for 2.5 s — the turn is
+            // done even though the stream has not returned. This is a
+            // stability signal, not "first text appeared": a still
+            // growing reply keeps resetting last_change_ms.
+            if stable_ms >= A2A_TEXT_STABLE_FINISH_MS {
+              break RacedTurnOutcome::Stable(last_text);
+            }
+          }
+        }
+      }
     };
-    let outcome = auto_resolve_protocol_approvals(
-      &member_key.provider_id,
-      proxy_url.as_ref(),
-      &cookie_header,
-      bound_thread_url.as_deref(),
-      &self.auto_approve,
-      true,
-      initial_outcome,
-      Some(prog_tx),
-    )
-    .await;
     let _ = fwd_handle.await;
 
-    match outcome {
+    match raced {
+      RacedTurnOutcome::Stable(stable_text) => {
+        // The freshest text seen wins: a buffered partial drained after
+        // the stability decision may be longer than the snapshot taken
+        // at decision time.
+        let freshest = match watch.lock() {
+          Ok(w) => {
+            if w.last_text.chars().count() >= stable_text.chars().count() {
+              w.last_text.clone()
+            } else {
+              stable_text.clone()
+            }
+          }
+          Err(_) => stable_text.clone(),
+        };
+        {
+          let mut locked = self.inner.lock().await;
+          locked.group_context_synced.insert(
+            (group_id.to_string(), member_key.clone()),
+            (0, fingerprint),
+          );
+        }
+        let committed = self
+          .finish_agent_turn(app, group_id, msg_id, &freshest)
+          .await;
+        Some(committed.map(Some).unwrap_or_else(|| Some(freshest)))
+      }
+      RacedTurnOutcome::Protocol(outcome) => match outcome {
       crate::protocol_client::ProtocolOutcome::Ok(reply) => {
         eprintln!(
           "[protocol] {:?} {} -> Ok (text_len={}, media={})",
@@ -23462,16 +23733,11 @@ impl SessionManager {
             .update_group_message_media(app, group_id, msg_id, reply.media)
             .await;
         }
-        self
-          .update_group_message_state(
-            app,
-            group_id,
-            msg_id,
-            GroupReplyStatus::Done,
-            Some(reply.text.clone()),
-            Some(None),
-            true,
-          )
+        // Wasis v2.10: every turn completion goes through the atomic
+        // finish_agent_turn gate; the committed (stored) text is what
+        // the next hop is built from.
+        let committed = self
+          .finish_agent_turn(app, group_id, msg_id, &reply.text)
           .await;
         if member_key.provider_id.is_cue() {
           let mgr_q = Arc::clone(self);
@@ -23488,7 +23754,7 @@ impl SessionManager {
             let _ = mgr_q.refresh_lightweight_account_status(&app_q, key_q, false).await;
           });
         }
-        Some(Some(reply.text))
+        Some(committed.map(Some).unwrap_or_else(|| Some(reply.text)))
       }
       crate::protocol_client::ProtocolOutcome::NeedsAuth(reason) => {
         eprintln!(
@@ -23564,6 +23830,7 @@ impl SessionManager {
           .await;
         None
       }
+      },
     }
   }
 
@@ -23966,8 +24233,22 @@ impl SessionManager {
     let app_prog = app.clone();
     let gid_prog = group_id.to_string();
     let mid_prog = msg_id.to_string();
+    let first_chunk_logged = Arc::new(AtomicBool::new(false));
+    let first_chunk_flag = Arc::clone(&first_chunk_logged);
     let fwd_handle = tauri::async_runtime::spawn(async move {
       while let Some(partial) = prog_rx.recv().await {
+        // Wasis v2.10: [a2a-relay] FIRST_CHUNK_RECEIVED marker.
+        if !partial.trim().is_empty()
+          && !first_chunk_flag.swap(true, Ordering::SeqCst)
+        {
+          eprintln!(
+            "[a2a-relay] group={} turn={} FIRST_CHUNK_RECEIVED ts_ms={} chars={}",
+            gid_prog,
+            mid_prog,
+            now_ms(),
+            partial.chars().count()
+          );
+        }
         let _ = mgr_prog
           .update_group_message_state(
             &app_prog,
@@ -23981,6 +24262,15 @@ impl SessionManager {
           .await;
       }
     });
+
+    eprintln!(
+      "[a2a-relay] group={} turn={} hop={} member={} TURN_DISPATCHED ts_ms={}",
+      group_id,
+      msg_id,
+      hop_depth,
+      member_key.uuid,
+      now_ms()
+    );
 
     let result = match agent.kind {
       ExternalAgentKind::OpenaiApi => {
@@ -24017,18 +24307,12 @@ impl SessionManager {
             .update_group_message_media(app, group_id, msg_id, ext_media)
             .await;
         }
-        self
-          .update_group_message_state(
-            app,
-            group_id,
-            msg_id,
-            GroupReplyStatus::Done,
-            Some(final_text.clone()),
-            Some(None),
-            true,
-          )
+        // Wasis v2.10: turn completion goes through the atomic
+        // finish_agent_turn gate.
+        let committed = self
+          .finish_agent_turn(app, group_id, msg_id, &final_text)
           .await;
-        Some(final_text)
+        Some(committed.unwrap_or(final_text))
       }
       Err(err_msg) => {
         self
@@ -24246,6 +24530,9 @@ impl SessionManager {
       .prepare_group_member_thread(group_id, member_key, &wv)
       .await;
 
+    // Wasis v2.10: TURN_DISPATCHED is logged once, at the first
+    // successful prompt send (a reload retry re-sends the same turn).
+    let mut turn_dispatched_logged = false;
     for retry_round in 0..2usize {
       Self::wake_and_settle_group_webview(&wv).await;
 
@@ -24412,6 +24699,18 @@ impl SessionManager {
         return None;
       }
 
+      if !turn_dispatched_logged {
+        turn_dispatched_logged = true;
+        eprintln!(
+          "[a2a-relay] group={} turn={} hop={} member={} TURN_DISPATCHED ts_ms={}",
+          group_id,
+          msg_id,
+          hop_depth,
+          member_key.uuid,
+          now_ms()
+        );
+      }
+
       {
         let mut locked = self.inner.lock().await;
         locked.group_context_synced.insert(
@@ -24437,6 +24736,7 @@ impl SessionManager {
 
       let poll_js = build_group_poll_js(&adapter, msg_id);
       let mut last_pushed_text = String::new();
+      let mut last_pushed_at_ms = 0u64;
       let mut last_pushed_is_transient = false;
       let mut poll_eval_misses = 0usize;
       let mut trigger_reload_retry = false;
@@ -24524,16 +24824,23 @@ impl SessionManager {
             if adapter.id == "hark" && !final_text.trim().is_empty() {
               final_text = self.extract_hark_expanded_card_if_needed(&wv, &final_text).await;
             }
-            self
-              .update_group_message_state(
-                app,
+            // Wasis v2.10: the poll JS reports done only once the DOM text
+            // is stable (Stop button gone + stability threshold), so the
+            // time since the last pushed chunk is the stabilized span.
+            if last_pushed_at_ms > 0 {
+              eprintln!(
+                "[a2a-relay] group={} turn={} TEXT_STABILIZED ts_ms={} stable_ms={} chars={}",
                 group_id,
                 msg_id,
-                GroupReplyStatus::Done,
-                Some(final_text.clone()),
-                Some(None),
-                true,
-              )
+                now_ms(),
+                now_ms().saturating_sub(last_pushed_at_ms),
+                final_text.chars().count()
+              );
+            }
+            // Wasis v2.10: turn completion goes through the atomic
+            // finish_agent_turn gate.
+            let committed = self
+              .finish_agent_turn(app, group_id, msg_id, &final_text)
               .await;
             self
               .persist_group_thread_binding(
@@ -24545,7 +24852,7 @@ impl SessionManager {
                 &adapter,
               )
               .await;
-            return Some(final_text);
+            return Some(committed.unwrap_or(final_text));
           }
           "needs_auth" => {
             let final_text = if !text.is_empty() {
@@ -24593,7 +24900,21 @@ impl SessionManager {
           }
           _ => {
             if !is_transient && !text.is_empty() && text != last_pushed_text {
+              // Wasis v2.10: [a2a-relay] FIRST_CHUNK_RECEIVED marker.
+              // This branch already compares the polled DOM text against
+              // the last pushed text (item 2): a growing reply updates
+              // the stored message on the next 450 ms poll cycle.
+              if last_pushed_text.is_empty() {
+                eprintln!(
+                  "[a2a-relay] group={} turn={} FIRST_CHUNK_RECEIVED ts_ms={} chars={}",
+                  group_id,
+                  msg_id,
+                  now_ms(),
+                  text.chars().count()
+                );
+              }
               last_pushed_text = text.clone();
+              last_pushed_at_ms = now_ms();
               last_pushed_is_transient = false;
               if !self
                 .update_group_message_state(
@@ -24660,16 +24981,10 @@ impl SessionManager {
         } else {
           last_pushed_text
         };
-        self
-          .update_group_message_state(
-            app,
-            group_id,
-            msg_id,
-            GroupReplyStatus::Done,
-            Some(final_text.clone()),
-            Some(None),
-            true,
-          )
+        // Wasis v2.10: turn completion goes through the atomic
+        // finish_agent_turn gate.
+        let committed = self
+          .finish_agent_turn(app, group_id, msg_id, &final_text)
           .await;
         self
           .persist_group_thread_binding(
@@ -24681,7 +24996,7 @@ impl SessionManager {
             &adapter,
           )
           .await;
-        return Some(final_text);
+        return Some(committed.unwrap_or(final_text));
       }
       break;
     }
