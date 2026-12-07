@@ -21418,6 +21418,46 @@ impl SessionManager {
     eligible_members
   }
 
+  /// Diagnostic companion to `collect_group_eligible_members_locked` (P0,
+  /// v2.5): for every group member the shared eligibility helper excludes,
+  /// report WHY. The eligibility decision itself lives in the shared
+  /// helper; this only explains it for the relay log, using the same check
+  /// order (logged_out, then provider_disabled, then account_page_error).
+  /// Returns (alias-or-uuid, reason) pairs.
+  fn group_member_eligibility_rejections_locked(
+    locked: &InnerState,
+    g_idx: usize,
+  ) -> Vec<(String, String)> {
+    let mut rejected = Vec::new();
+    for member in &locked.store.group_chats[g_idx].members {
+      if member.provider_id.is_external() {
+        if !locked
+          .store
+          .external_agents
+          .iter()
+          .any(|e| &e.account_key() == member)
+        {
+          rejected.push((member.uuid.clone(), "missing_external_agent".to_string()));
+        }
+        continue;
+      }
+      let Some(acc) = locked.store.accounts.iter().find(|a| {
+        a.provider_id == member.provider_id && a.uuid == member.uuid
+      }) else {
+        rejected.push((member.uuid.clone(), "missing_account".to_string()));
+        continue;
+      };
+      if acc.auth_state == AuthState::LoggedOut {
+        rejected.push((acc.alias.clone(), "logged_out".to_string()));
+      } else if !resolve_provider(&acc.provider_id).is_some_and(|s| s.info.enabled) {
+        rejected.push((acc.alias.clone(), "provider_disabled".to_string()));
+      } else if locked.account_page_errors.contains_key(member) {
+        rejected.push((acc.alias.clone(), "account_page_error".to_string()));
+      }
+    }
+    rejected
+  }
+
   #[cfg_attr(not(desktop), allow(dead_code))]
   fn channel_display_label_locked(_locked: &InnerState, channel_pid: &ProviderId) -> String {
     if channel_pid.is_api() {
@@ -23196,6 +23236,18 @@ impl SessionManager {
           "[Relay Marker Instructions]\nIf a follow-up review is needed, you may append an @mention at the end of your reply (optional: {other_names}); if no relay is needed, do not write @."
         ));
       }
+    }
+
+    // v2.5: keep relay replies short and stop members repeating anything
+    // already said in the conversation — reports, numbers, greetings,
+    // remarks, or anything another member already said. Only what is new
+    // belongs in a relay reply: the member's own updates, corrections,
+    // or responses.
+    if is_a2a_active {
+      user_sections.push(
+        "[Relay Reply Style]\nDo not repeat anything already said in this conversation — reports, numbers, greetings, remarks, or anything another member already said in [Previous Context] or in the [Current Question]. Only send what is new: your own updates, corrections, or responses, and keep your reply short."
+          .to_string(),
+      );
     }
 
     if sys_sections.is_empty() && user_sections.is_empty() {
@@ -25010,6 +25062,12 @@ impl SessionManager {
     } else {
       None
     };
+    // P1 (v2.5): log each relay turn's outcome so "not selected" can be
+    // told apart from "selected but failed".
+    eprintln!(
+      "[a2a-relay] group={} hop={} member={} turn_started",
+      group_id, hop_depth, member_key.uuid
+    );
     let Some((actual_key, reply_text)) = self
       .run_group_member_turn_with_failover(
         &app,
@@ -25026,12 +25084,27 @@ impl SessionManager {
       )
       .await
     else {
+      eprintln!(
+        "[a2a-relay] group={} hop={} member={} turn_failed",
+        group_id, hop_depth, member_key.uuid
+      );
       return;
     };
 
     if reply_text.trim().is_empty() {
+      eprintln!(
+        "[a2a-relay] group={} hop={} member={} turn_no_reply",
+        group_id, hop_depth, actual_key.uuid
+      );
       return;
     }
+    eprintln!(
+      "[a2a-relay] group={} hop={} member={} turn_succeeded reply_chars={}",
+      group_id,
+      hop_depth,
+      actual_key.uuid,
+      reply_text.chars().count()
+    );
 
     let mut active_visited = visited;
     if !active_visited.contains(&actual_key) {
@@ -25053,30 +25126,35 @@ impl SessionManager {
       {
         return;
       }
-      let eligible_members: Vec<(AccountKey, String)> = locked.store.group_chats[g_idx]
-        .members
-        .iter()
-        .filter_map(|m| {
-          if m.provider_id.is_external() {
-            locked
-              .store
-              .external_agents
-              .iter()
-              .find(|e| &e.account_key() == m)
-              .map(|e| (m.clone(), e.name.clone()))
-          } else {
-            let now = now_ms();
-            locked
-              .store
-              .accounts
-              .iter()
-              .find(|a| a.provider_id == m.provider_id && a.uuid == m.uuid)
-              .filter(|a| a.auth_state != AuthState::LoggedOut && a.cookie_expires_at_ms.is_none_or(|exp| exp > now))
-              .filter(|a| resolve_provider(&a.provider_id).is_some_and(|s| s.info.enabled))
-              .map(|a| (m.clone(), a.alias.clone()))
-          }
-        })
-        .collect();
+      // P0 (v2.5): the A2A relay uses the SAME eligibility definition as
+      // the manual / @mention path (collect_group_eligible_members_locked):
+      // logged-out, provider-disabled, and page-error members are
+      // excluded, but a stale cookie_expires_at_ms alone no longer drops
+      // a member silently. A truly-expired account may now become a
+      // candidate and fail visibly at the native request instead.
+      let eligible_members: Vec<(AccountKey, String)> =
+        Self::collect_group_eligible_members_locked(&locked, g_idx);
+      let speaker_alias = Self::resolve_member_alias_locked(&locked, &actual_key)
+        .unwrap_or_else(|| actual_key.uuid.chars().take(6).collect());
+      // P1 (v2.5): log the candidate set plus the reason every other
+      // member was excluded, so "not selected" can be told apart from
+      // "selected but failed".
+      let rejected = Self::group_member_eligibility_rejections_locked(&locked, g_idx);
+      eprintln!(
+        "[a2a-relay] group={} hop={} speaker={} candidates={:?} visited={:?} rejected={:?}",
+        group_id,
+        hop_depth,
+        speaker_alias,
+        eligible_members
+          .iter()
+          .map(|(_, alias)| alias.clone())
+          .collect::<Vec<_>>(),
+        active_visited
+          .iter()
+          .map(|k| k.uuid.clone())
+          .collect::<Vec<_>>(),
+        rejected
+      );
 
       // Strictly linear chain: at most one relay target per hop, so no member
       // can answer twice in one round. In free-chat mode, once every member
@@ -25118,12 +25196,34 @@ impl SessionManager {
           (Vec::new(), active_visited.clone())
         }
       };
+      // P1 (v2.5): log what the relay selected and why, so "not
+      // selected" can be told apart from "selected but failed".
+      {
+        let (mention_all, mentioned) = Self::parse_at_mentions(&reply_text, &eligible_members);
+        let reason = if mention_all {
+          "mention_all"
+        } else if next_targets.iter().any(|k| mentioned.contains(k)) {
+          "mention"
+        } else {
+          "order-fallback"
+        };
+        eprintln!(
+          "[a2a-relay] group={} hop={} speaker={} targets={:?} reason={} max_per_hop={}",
+          group_id,
+          hop_depth,
+          speaker_alias,
+          next_targets
+            .iter()
+            .map(|k| k.uuid.clone())
+            .collect::<Vec<_>>(),
+          reason,
+          1
+        );
+      }
       if next_targets.is_empty() {
         return;
       }
 
-      let speaker_alias = Self::resolve_member_alias_locked(&locked, &actual_key)
-        .unwrap_or_else(|| actual_key.uuid.chars().take(6).collect());
       let next_hop = hop_depth + 1;
       let stage_label = format!("A2A Relay #{next_hop}");
 
@@ -26665,5 +26765,370 @@ mod tests {
     assert!(!SessionManager::is_probable_download_url(
       &Url::parse("https://example.com/docs/overview").unwrap()
     ));
+  }
+
+  // v2.5 P0 fixture: one member per eligibility case.
+  fn a2a_eligibility_fixture_accounts() -> Vec<AccountRecord> {
+    let now = now_ms();
+    let mut valid = make_test_account(
+      ProviderId::muse(),
+      "00000000-0000-4000-8000-000000000701",
+      "Valid",
+    );
+    valid.auth_state = AuthState::Authenticated;
+    valid.cookie_expires_at_ms = Some(now + 86_400_000);
+
+    let mut stale = make_test_account(
+      ProviderId::muse(),
+      "00000000-0000-4000-8000-000000000702",
+      "Stale",
+    );
+    stale.auth_state = AuthState::Authenticated;
+    stale.cookie_expires_at_ms = Some(1_000);
+
+    let mut page_err = make_test_account(
+      ProviderId::muse(),
+      "00000000-0000-4000-8000-000000000703",
+      "PageErr",
+    );
+    page_err.auth_state = AuthState::Authenticated;
+    page_err.cookie_expires_at_ms = Some(now + 86_400_000);
+
+    let mut logged_out = make_test_account(
+      ProviderId::muse(),
+      "00000000-0000-4000-8000-000000000704",
+      "LoggedOut",
+    );
+    logged_out.auth_state = AuthState::LoggedOut;
+
+    let mut unknown_provider = make_test_account(
+      ProviderId::parse("custom-disabled").unwrap(),
+      "00000000-0000-4000-8000-000000000705",
+      "CustomDisabled",
+    );
+    unknown_provider.auth_state = AuthState::Authenticated;
+    unknown_provider.cookie_expires_at_ms = Some(now + 86_400_000);
+
+    vec![valid, stale, page_err, logged_out, unknown_provider]
+  }
+
+  fn a2a_eligibility_fixture_group(members: Vec<AccountKey>) -> GroupChatRecord {
+    GroupChatRecord {
+      id: "g-a2a-elig".to_string(),
+      name: "a2a eligibility".to_string(),
+      members,
+      created_at_ms: 1,
+      messages: Vec::new(),
+      shared_context: String::new(),
+      shared_skills: Vec::new(),
+      member_roles: Vec::new(),
+      workflow_mode: GroupWorkflowMode::A2aRelay,
+      max_relay_hops: 2,
+      thread_bindings: Vec::new(),
+      free_chat: false,
+      moderator: None,
+    }
+  }
+
+  #[tokio::test]
+  async fn a2a_uses_same_eligibility_as_manual_mention() {
+    let temp_dir = std::env::temp_dir().join(format!("maam-a2a-elig-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let mgr = SessionManager::new(temp_dir.clone());
+
+    let accounts = a2a_eligibility_fixture_accounts();
+    let keys: Vec<AccountKey> = accounts
+      .iter()
+      .map(|a| AccountKey {
+        provider_id: a.provider_id.clone(),
+        uuid: a.uuid.clone(),
+      })
+      .collect();
+    let mut locked = mgr.inner.lock().await;
+    locked.store.accounts = accounts;
+    locked
+      .store
+      .group_chats
+      .push(a2a_eligibility_fixture_group(keys.clone()));
+    // PageErr has a live page error, like a Muse page that failed to load.
+    locked
+      .account_page_errors
+      .insert(keys[2].clone(), "page failed to load".to_string());
+    let eligible = SessionManager::collect_group_eligible_members_locked(&locked, 0);
+    let eligible_keys: Vec<AccountKey> =
+      eligible.iter().map(|(k, _)| k.clone()).collect();
+    // The manual / @mention path and (since P0) the A2A relay path both
+    // call this exact helper, so they can no longer disagree: Valid and
+    // Stale are in, PageErr / LoggedOut / CustomDisabled are out.
+    assert_eq!(eligible_keys, vec![keys[0].clone(), keys[1].clone()]);
+    let rejected = SessionManager::group_member_eligibility_rejections_locked(&locked, 0);
+    assert_eq!(rejected.len(), 3);
+    assert!(rejected
+      .iter()
+      .any(|(alias, reason)| alias == "PageErr" && reason == "account_page_error"));
+    assert!(rejected
+      .iter()
+      .any(|(alias, reason)| alias == "LoggedOut" && reason == "logged_out"));
+    assert!(rejected
+      .iter()
+      .any(|(alias, reason)| alias == "CustomDisabled" && reason == "provider_disabled"));
+    drop(locked);
+    let _ = std::fs::remove_dir_all(&temp_dir);
+  }
+
+  #[tokio::test]
+  async fn a2a_does_not_skip_stale_cookie_metadata() {
+    let temp_dir = std::env::temp_dir().join(format!("maam-a2a-stale-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let mgr = SessionManager::new(temp_dir.clone());
+
+    let accounts = a2a_eligibility_fixture_accounts();
+    let stale_acc = accounts[1].clone();
+    let valid_acc = accounts[0].clone();
+    let keys: Vec<AccountKey> = accounts
+      .iter()
+      .map(|a| AccountKey {
+        provider_id: a.provider_id.clone(),
+        uuid: a.uuid.clone(),
+      })
+      .collect();
+    let mut locked = mgr.inner.lock().await;
+    locked.store.accounts = accounts;
+    locked
+      .store
+      .group_chats
+      .push(a2a_eligibility_fixture_group(keys.clone()));
+    let eligible = SessionManager::collect_group_eligible_members_locked(&locked, 0);
+    let eligible_keys: Vec<AccountKey> =
+      eligible.iter().map(|(k, _)| k.clone()).collect();
+    // A stale cookie_expires_at_ms alone must NOT drop a member from the
+    // relay: the stored value may be outdated while the session is alive.
+    assert!(eligible_keys.contains(&keys[1]));
+    // The join-time check is deliberately unchanged by P0: joining a group
+    // still requires a fresh cookie.
+    assert!(!SessionManager::is_account_group_eligible(&stale_acc, now_ms()));
+    assert!(SessionManager::is_account_group_eligible(&valid_acc, now_ms()));
+    drop(locked);
+    let _ = std::fs::remove_dir_all(&temp_dir);
+  }
+
+  #[tokio::test]
+  async fn a2a_excludes_page_error_consistently() {
+    let temp_dir = std::env::temp_dir().join(format!("maam-a2a-pageerr-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let mgr = SessionManager::new(temp_dir.clone());
+
+    let accounts = a2a_eligibility_fixture_accounts();
+    let keys: Vec<AccountKey> = accounts
+      .iter()
+      .map(|a| AccountKey {
+        provider_id: a.provider_id.clone(),
+        uuid: a.uuid.clone(),
+      })
+      .collect();
+    let mut locked = mgr.inner.lock().await;
+    locked.store.accounts = accounts;
+    locked
+      .store
+      .group_chats
+      .push(a2a_eligibility_fixture_group(keys.clone()));
+    locked
+      .account_page_errors
+      .insert(keys[2].clone(), "page failed to load".to_string());
+    let excluded = SessionManager::collect_group_eligible_members_locked(&locked, 0);
+    assert!(!excluded.iter().any(|(k, _)| *k == keys[2]));
+    // Clearing the page error (account reload / cookie import / restart)
+    // makes the member eligible again on both paths.
+    locked.account_page_errors.remove(&keys[2]);
+    let included = SessionManager::collect_group_eligible_members_locked(&locked, 0);
+    assert!(included.iter().any(|(k, _)| *k == keys[2]));
+    drop(locked);
+    let _ = std::fs::remove_dir_all(&temp_dir);
+  }
+
+  #[test]
+  fn a2a_respects_visited_members() {
+    let speaker = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000711".to_string(),
+    };
+    let miu = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000712".to_string(),
+    };
+    let jarwo = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000713".to_string(),
+    };
+    let sopo = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000714".to_string(),
+    };
+    let members = vec![
+      (speaker.clone(), "Ae-ra".to_string()),
+      (miu.clone(), "Miu".to_string()),
+      (jarwo.clone(), "Jarwo".to_string()),
+      (sopo.clone(), "Sopo".to_string()),
+    ];
+    // A visited member is never targeted again in the same chain.
+    let targets = SessionManager::select_a2a_relay_targets(
+      "lanjut",
+      &speaker,
+      &members,
+      &[miu.clone()],
+      1,
+    );
+    assert_eq!(targets, vec![jarwo.clone()]);
+    // Everyone visited: the chain stops.
+    let none = SessionManager::select_a2a_relay_targets(
+      "lanjut",
+      &speaker,
+      &members,
+      &[speaker.clone(), miu.clone(), jarwo.clone(), sopo.clone()],
+      1,
+    );
+    assert!(none.is_empty());
+  }
+
+  #[test]
+  fn a2a_stops_at_configured_hop_limit() {
+    fn cap_group(max_relay_hops: u8, free_chat: bool) -> GroupChatRecord {
+      GroupChatRecord {
+        id: "g-a2a-cap".to_string(),
+        name: "hop cap".to_string(),
+        members: Vec::new(),
+        created_at_ms: 1,
+        messages: Vec::new(),
+        shared_context: String::new(),
+        shared_skills: Vec::new(),
+        member_roles: Vec::new(),
+        workflow_mode: GroupWorkflowMode::A2aRelay,
+        max_relay_hops,
+        thread_bindings: Vec::new(),
+        free_chat,
+        moderator: None,
+      }
+    }
+    assert_eq!(SessionManager::effective_relay_cap(&cap_group(2, false)), 2);
+    assert_eq!(SessionManager::effective_relay_cap(&cap_group(3, false)), 3);
+    assert_eq!(SessionManager::effective_relay_cap(&cap_group(1, false)), 1);
+    // Out-of-range settings clamp to 1..=3.
+    assert_eq!(SessionManager::effective_relay_cap(&cap_group(0, false)), 1);
+    assert_eq!(SessionManager::effective_relay_cap(&cap_group(9, false)), 3);
+    // Free chat may relay up to 10 hops regardless of the setting.
+    assert_eq!(SessionManager::effective_relay_cap(&cap_group(2, true)), 10);
+  }
+
+  #[test]
+  fn a2a_explicit_mention_gets_priority() {
+    let aera = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000721".to_string(),
+    };
+    let miu = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000722".to_string(),
+    };
+    let jarwo = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000723".to_string(),
+    };
+    let sopo = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000724".to_string(),
+    };
+    let members = vec![
+      (aera.clone(), "Ae-ra".to_string()),
+      (miu.clone(), "Miu".to_string()),
+      (jarwo.clone(), "Jarwo".to_string()),
+      (sopo.clone(), "Sopo".to_string()),
+    ];
+    // An explicit @mention jumps the queue even though Miu is first.
+    let targets = SessionManager::select_a2a_relay_targets(
+      "setuju, @Sopo lanjut",
+      &aera,
+      &members,
+      &[aera.clone()],
+      1,
+    );
+    assert_eq!(targets, vec![sopo.clone()]);
+    // No mention: the first unvisited member in order.
+    let targets = SessionManager::select_a2a_relay_targets(
+      "lanjut",
+      &aera,
+      &members,
+      &[aera.clone()],
+      1,
+    );
+    assert_eq!(targets, vec![miu.clone()]);
+    // @all: everyone unvisited, capped by max_per_hop.
+    let targets = SessionManager::select_a2a_relay_targets(
+      "@all lanjut",
+      &aera,
+      &members,
+      &[aera.clone()],
+      2,
+    );
+    assert_eq!(targets, vec![miu.clone(), jarwo.clone()]);
+  }
+
+  #[cfg(desktop)]
+  #[tokio::test]
+  async fn a2a_relay_prompt_tells_members_not_to_repeat() {
+    let temp_dir = std::env::temp_dir().join(format!("maam-a2a-norepeat-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    let mgr = SessionManager::new(temp_dir.clone());
+
+    let aera = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000731".to_string(),
+    };
+    let miu = AccountKey {
+      provider_id: ProviderId::muse(),
+      uuid: "00000000-0000-4000-8000-000000000732".to_string(),
+    };
+    let mut aera_acc = make_test_account(ProviderId::muse(), &aera.uuid, "Ae-ra");
+    aera_acc.auth_state = AuthState::Authenticated;
+    let mut miu_acc = make_test_account(ProviderId::muse(), &miu.uuid, "Miu");
+    miu_acc.auth_state = AuthState::Authenticated;
+    {
+      let mut locked = mgr.inner.lock().await;
+      locked.store.accounts = vec![aera_acc, miu_acc];
+      locked.store.group_chats.push(GroupChatRecord {
+        id: "g-a2a-norepeat".to_string(),
+        name: "no repeat".to_string(),
+        members: vec![aera.clone(), miu.clone()],
+        created_at_ms: 1,
+        messages: Vec::new(),
+        shared_context: String::new(),
+        shared_skills: Vec::new(),
+        member_roles: Vec::new(),
+        workflow_mode: GroupWorkflowMode::A2aRelay,
+        max_relay_hops: 2,
+        thread_bindings: Vec::new(),
+        free_chat: false,
+        moderator: None,
+      });
+    }
+    let (_, _, full, _) = mgr
+      .build_turn_prompt_for_member(
+        "g-a2a-norepeat",
+        &aera,
+        11,
+        "msg-a-1",
+        "msg-u-1",
+        "Please relay-respond to the previous hop's collaboration result from 「Miu」:\nLaporan kelar.",
+        Some("A2A Relay Hop 1"),
+        1,
+      )
+      .await
+      .unwrap();
+    // The relay template tells members not to repeat anything already
+    // said, and the existing relay markers are intact.
+    assert!(full.contains("[Relay Reply Style]"));
+    assert!(full.contains("Do not repeat anything already said in this conversation"));
+    assert!(full.contains("[Relay Marker Instructions]"));
+    assert!(full.contains("[Current Question]"));
+    let _ = std::fs::remove_dir_all(&temp_dir);
   }
 }
