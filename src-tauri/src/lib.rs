@@ -1055,37 +1055,6 @@ async fn delete_direct_chat_topic(
 }
 
 #[tauri::command]
-async fn save_prompt_template(
-  app: AppHandle,
-  mgr: State<'_, Arc<SessionManager>>,
-  webview: tauri::Webview,
-  id: Option<String>,
-  shortcut: String,
-  title: String,
-  content: String,
-) -> Result<ManagerSnapshot, String> {
-  if webview.label() != "manager" {
-    return Err("仅账号管理页可以保存提示词模板".to_string());
-  }
-  mgr
-    .save_prompt_template(&app, id.as_deref(), &shortcut, &title, &content)
-    .await
-}
-
-#[tauri::command]
-async fn delete_prompt_template(
-  app: AppHandle,
-  mgr: State<'_, Arc<SessionManager>>,
-  webview: tauri::Webview,
-  id: String,
-) -> Result<ManagerSnapshot, String> {
-  if webview.label() != "manager" {
-    return Err("仅账号管理页可以删除提示词模板".to_string());
-  }
-  mgr.delete_prompt_template(&app, &id).await
-}
-
-#[tauri::command]
 async fn add_custom_provider(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -2043,8 +2012,6 @@ pub fn run() {
       test_reply_notification,
       switch_direct_chat_topic,
       delete_direct_chat_topic,
-      save_prompt_template,
-      delete_prompt_template,
       add_custom_provider,
       delete_custom_provider,
       update_webdav_auto_sync,

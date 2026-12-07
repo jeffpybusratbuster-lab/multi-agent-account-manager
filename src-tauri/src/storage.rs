@@ -565,44 +565,6 @@ pub struct DirectChatTopic {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PromptTemplate {
-  pub id: String,
-  pub shortcut: String,
-  pub title: String,
-  pub content: String,
-}
-
-pub fn default_prompt_templates() -> Vec<PromptTemplate> {
-  vec![
-    PromptTemplate {
-      id: "builtin-sum".to_string(),
-      shortcut: "sum".to_string(),
-      title: "总结核心要点".to_string(),
-      content: "请用条理清晰的分点方式总结以上内容的核心结论、关键数据与待办事项：\n".to_string(),
-    },
-    PromptTemplate {
-      id: "builtin-tr".to_string(),
-      shortcut: "tr".to_string(),
-      title: "中英专业翻译".to_string(),
-      content: "请将以下内容自然准确地翻译为简体中文（如原文已是中文则译为地道英文），保留专业术语：\n".to_string(),
-    },
-    PromptTemplate {
-      id: "builtin-code".to_string(),
-      shortcut: "code".to_string(),
-      title: "代码审查与优化".to_string(),
-      content: "请审查以下代码或报错信息，指出潜在 bug、性能隐患并给出直接可运行的修改方案：\n".to_string(),
-    },
-    PromptTemplate {
-      id: "builtin-polish".to_string(),
-      shortcut: "polish".to_string(),
-      title: "润色与精简表达".to_string(),
-      content: "请在不改变原意的前提下润色以下文案，使表达更简洁、专业且重点突出：\n".to_string(),
-    },
-  ]
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct CustomProviderRecord {
   pub id: String,
   pub name: String,
@@ -652,8 +614,6 @@ pub struct AccountsStoreFile {
   pub proxy_pools: Vec<ProxyPool>,
   #[serde(default)]
   pub custom_providers: Vec<CustomProviderRecord>,
-  #[serde(default = "default_prompt_templates")]
-  pub prompt_templates: Vec<PromptTemplate>,
   #[serde(default)]
   pub settings: AppSettings,
 }
@@ -670,7 +630,6 @@ impl Default for AccountsStoreFile {
       cue_direct_chats: Vec::new(),
       proxy_pools: Vec::new(),
       custom_providers: Vec::new(),
-      prompt_templates: default_prompt_templates(),
       settings: AppSettings::default(),
     }
   }
@@ -1816,12 +1775,6 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
     .and_then(|v| serde_json::from_value::<Vec<ProxyPool>>(v.clone()).ok())
     .unwrap_or_default();
 
-  let prompt_templates = root
-    .get("promptTemplates")
-    .or_else(|| root.get("prompt_templates"))
-    .and_then(|v| serde_json::from_value::<Vec<PromptTemplate>>(v.clone()).ok())
-    .unwrap_or_else(default_prompt_templates);
-
   Ok((
     AccountsStoreFile {
       version: STORE_VERSION,
@@ -1833,7 +1786,6 @@ fn migrate_from_value(root: Value) -> Result<(AccountsStoreFile, bool), String> 
       cue_direct_chats,
       proxy_pools,
       custom_providers,
-      prompt_templates,
       settings,
     },
     dirty,
@@ -2038,7 +1990,7 @@ mod tests {
   }
 
   #[test]
-  fn migrate_topics_templates_and_webdav_auto_sync() {
+  fn migrate_topics_and_webdav_auto_sync() {
     let raw = json!({
       "version": 2,
       "accounts": [
@@ -2073,6 +2025,9 @@ mod tests {
           "messages": []
         }
       ],
+      // Legacy "promptTemplates" intentionally left in the raw input:
+      // the feature was removed, but old store files carrying the field
+      // must still load (the unknown field is ignored).
       "promptTemplates": [
         {
           "id": "p1",
@@ -2092,11 +2047,9 @@ mod tests {
         }
       }
     });
-    let (store, _) = migrate_from_value(raw).expect("migrate topics/templates/webdav");
+    let (store, _) = migrate_from_value(raw).expect("migrate topics/webdav");
     assert_eq!(store.cue_direct_chats[0].active_topic_id.as_deref(), Some("t-cur"));
     assert_eq!(store.cue_direct_chats[0].archived_topics.len(), 1);
-    assert_eq!(store.prompt_templates.len(), 1);
-    assert_eq!(store.prompt_templates[0].shortcut, "tldr");
     assert!(store.settings.webdav.auto_sync_enabled);
     assert!(!store.settings.webdav.auto_pull_on_startup);
     assert_eq!(store.settings.webdav.auto_push_interval_mins, 5);

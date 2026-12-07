@@ -26,7 +26,6 @@ import type {
   LanSyncShareInfo,
   ManagerSnapshot,
   NotificationClickTarget,
-  PromptTemplate,
   ProviderId,
   ProviderInfo,
   ProxyPool,
@@ -312,15 +311,6 @@ type ModalMode =
       shortNameDraft: string;
       entryUrlDraft: string;
       allowedHostsDraft: string;
-      saving?: boolean;
-      error?: string;
-    }
-  | {
-      kind: "prompt-templates";
-      editingId: string | null;
-      shortcutDraft: string;
-      titleDraft: string;
-      contentDraft: string;
       saving?: boolean;
       error?: string;
     }
@@ -712,6 +702,8 @@ const ICON_WIN_MAX = `<svg width="10" height="10" viewBox="0 0 12 12" fill="none
 const ICON_WIN_CLOSE = `<svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>`;
 const ICON_DASHBOARD = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>`;
 const ICON_TEMPLATE = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>`;
+// Wasis v2.8: document icon for the Artefak button in the mobile group header.
+const ICON_DOC = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`;
 const ICON_SEND = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>`;
 const ICON_HISTORY = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>`;
 
@@ -1046,6 +1038,14 @@ let mobileQuickMenuOpen = false;
 let mobileContactQuery = "";
 let mobileMessagesQuery = "";
 let mobileGroupToolsOpen = false;
+// Wasis v2.8: Beranda "⋮" dropdown menu (Grup Estafet Baru / Semua Artefak /
+// Setelan Kuota & API) and the lightning-button target picker popover in the
+// group room (mobile). Both close on back/Escape before anything else.
+let mobileHomeMenuOpen = false;
+let mobileGroupTargetPopoverOpen = false;
+// Wasis v2.8: one-shot — after navigating to a group room from the Beranda
+// or Saya menu, open its Artefak sheet once the new DOM is bound.
+let openArtifactMenuAfterRender = false;
 // Wasis v2.7: timestamp of the last system-back press while already on
 // Beranda, for the double-press-to-exit gesture.
 let lastHomeBackPressMs = 0;
@@ -2256,6 +2256,19 @@ function groupHeaderSubtext(state: ManagerSnapshot, group: GroupChatRecord): str
     mode === "a2a_relay"
       ? t("Estafet A2A ({0} lompatan)", group.maxRelayHops ?? 2)
       : groupWorkflowModeLabel(mode);
+  return names ? `${names} • ${modeText}` : modeText;
+}
+
+// Wasis v2.8: mobile group-room subtitle — member names + mode without the
+// hop count, e.g. "Miu, Jarwo, Sopo • Estafet A2A".
+function groupHeaderMobileSubtext(state: ManagerSnapshot, group: GroupChatRecord): string {
+  const names = group.members
+    .map((m) => resolveMemberMeta(state, m).alias)
+    .filter(Boolean)
+    .join(", ");
+  const mode = group.workflowMode ?? "a2a_relay";
+  const modeText =
+    mode === "a2a_relay" ? t("Estafet A2A") : groupWorkflowModeLabel(mode);
   return names ? `${names} • ${modeText}` : modeText;
 }
 
@@ -4286,7 +4299,6 @@ function canCloseCurrentModal(): boolean {
     (modal.kind === "group-knowledge" && modal.saving) ||
     (modal.kind === "external-agents" && modal.saving) ||
     (modal.kind === "custom-provider" && modal.saving) ||
-    (modal.kind === "prompt-templates" && modal.saving) ||
     (modal.kind === "settings" && modal.saving)
   ) {
     return false;
@@ -4323,6 +4335,18 @@ async function handleMobileBackPress(): Promise<void> {
     lastHomeBackPressMs = 0;
     return;
   }
+  // Wasis v2.8: the lightning target-picker popover closes first, before
+  // the tools drawer and before leaving the group room.
+  if (mobileGroupTargetPopoverOpen) {
+    mobileGroupTargetPopoverOpen = false;
+    rerenderPreservingScroll();
+    return;
+  }
+  if (mobileHomeMenuOpen) {
+    mobileHomeMenuOpen = false;
+    rerenderPreservingScroll();
+    return;
+  }
   if (mobileQuickMenuOpen) {
     mobileQuickMenuOpen = false;
     rerenderPreservingScroll();
@@ -4338,6 +4362,8 @@ async function handleMobileBackPress(): Promise<void> {
   if (inGroupRoom) {
     mobileGroupListOpen = true;
     mobileGroupToolsOpen = false;
+    mobileGroupTargetPopoverOpen = false;
+    openArtifactMenuAfterRender = false;
     lastHomeBackPressMs = 0;
     render();
     return;
@@ -5368,8 +5394,15 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     return `
       <div class="${modalOverlayClass()} musk-bottom-sheet" role="dialog" aria-modal="true">
         <div class="modal-card group-modal-card">
-          <div class="modal-title">${editing ? t("编辑「{0}」", escapeHtml(gModal.group!.name)) : t("创建群聊")}</div>
-          <input id="modal-group-name-input" class="modal-input" maxlength="32" placeholder="${tHtml("群聊名称（如：产品头脑风暴）")}" aria-label="${tHtml("群聊名称")}" value="${escapeHtml(gModal.nameDraft)}" ${saving ? "disabled" : ""} />
+          <div class="group-modal-sheet-head">
+            <div class="musk-sheet-handle" aria-hidden="true"></div>
+            <div class="group-modal-sheet-title-row">
+              <span class="modal-title">${editing ? t("编辑「{0}」", escapeHtml(gModal.group!.name)) : t("Grup Estafet Baru")}</span>
+              <button id="modal-cancel-top-btn" class="group-modal-sheet-cancel" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>
+            </div>
+          </div>
+          <div class="modal-title group-modal-title-main">${editing ? t("编辑「{0}」", escapeHtml(gModal.group!.name)) : t("Grup Estafet Baru")}</div>
+          <input id="modal-group-name-input" class="modal-input" maxlength="32" placeholder="${tHtml("Nama grup (mis. Riset Konten Harian)")}" aria-label="${tHtml("群聊名称")}" value="${escapeHtml(gModal.nameDraft)}" ${saving ? "disabled" : ""} />
           <div class="group-picker-head-row">
             <div class="modal-desc">${tHtml("选择参与群聊的网页账号或 API / CLI 成员")}</div>
             <button id="open-external-agents-from-group-btn" class="mini-btn primary-text" type="button" ${saving ? "disabled" : ""}>${tHtml("+ 管理 API/CLI")}</button>
@@ -5420,7 +5453,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           ${gModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(gModal.error)}</div>` : ""}
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>
-            <button id="modal-confirm-btn" class="btn primary" type="button" ${saving || gModal.selectedMembers.length === 0 ? "disabled" : ""}>${saving ? (editing ? t("保存中...") : t("创建中...")) : (editing ? t("保存") : t("创建群聊"))}</button>
+            <button id="modal-confirm-btn" class="btn primary" type="button" ${saving || gModal.selectedMembers.length === 0 ? "disabled" : ""}>${saving ? (editing ? t("保存中...") : t("创建中...")) : (editing ? t("保存") : t("Buat Grup Sekarang"))}</button>
           </div>
         </div>
       </div>
@@ -6076,62 +6109,6 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       </div>
     `;
   }
-  if (modal.kind === "prompt-templates") {
-    const tModal = modal;
-    const saving = Boolean(tModal.saving);
-    const templates: PromptTemplate[] = state.promptTemplates ?? [];
-    return `
-      <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
-        <div class="modal-card group-knowledge-modal-card">
-          <div class="modal-title">${tHtml("Prompt 快捷指令模板")}</div>
-          <div class="modal-desc">${tHtml("在直聊或群聊输入框键入")} <code>/</code> ${tHtml("即可按指令缩写过滤并一键插入模板内容。")}</div>
-          <div class="tpl-list">
-            ${
-              templates.length === 0
-                ? `<div class="modal-hint">${tHtml("暂无模板，可在下方新增。")}</div>`
-                : templates
-                    .map(
-                      (t) => `
-                    <div class="tpl-item">
-                      <div class="tpl-item-main">
-                        <div class="tpl-item-head">
-                          <code class="tpl-shortcut">/${escapeHtml(t.shortcut)}</code>
-                          <span class="tpl-title">${escapeHtml(t.title)}</span>
-                        </div>
-                        <div class="tpl-preview">${escapeHtml(t.content)}</div>
-                      </div>
-                      <div class="tpl-item-ops">
-                        <button class="mini-btn" data-edit-tpl-id="${escapeHtml(t.id)}" type="button" ${saving ? "disabled" : ""}>${tHtml("编辑")}</button>
-                        <button class="mini-btn danger" data-delete-tpl-id="${escapeHtml(t.id)}" type="button" ${saving ? "disabled" : ""}>${tHtml("删除")}</button>
-                      </div>
-                    </div>
-                  `
-                    )
-                    .join("")
-            }
-          </div>
-          <div class="skill-editor-box">
-            <div class="ext-form-head">
-              <span class="skill-editor-title">${tModal.editingId ? t("编辑模板") : t("新增模板")}</span>
-            </div>
-            <div class="sync-inline-row">
-              <input id="tpl-shortcut-input" class="modal-input" maxlength="24" placeholder="${tHtml("指令缩写（如 sum / tr / code）")}" value="${escapeHtml(tModal.shortcutDraft)}" ${saving ? "disabled" : ""} />
-              <input id="tpl-title-input" class="modal-input" maxlength="40" placeholder="${tHtml("模板名称（如 总结要点）")}" value="${escapeHtml(tModal.titleDraft)}" ${saving ? "disabled" : ""} />
-            </div>
-            <textarea id="tpl-content-input" class="modal-textarea" rows="3" maxlength="2000" placeholder="${tHtml("输入提示词正文内容…")}" ${saving ? "disabled" : ""}>${escapeHtml(tModal.contentDraft)}</textarea>
-            <div class="skill-editor-actions">
-              ${tModal.editingId ? `<button id="tpl-cancel-edit-btn" class="mini-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消编辑")}</button>` : ""}
-              <button id="tpl-save-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${saving ? t("保存中...") : tModal.editingId ? t("保存修改") : t("+ 新增模板")}</button>
-            </div>
-          </div>
-          ${tModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tModal.error)}</div>` : ""}
-          <div class="modal-footer">
-            <button id="modal-cancel-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${tHtml("完成")}</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
   if (modal.kind === "dashboard") {
     const dModal = modal;
     const enabledProvs = state.providers.filter((p) => p.enabled);
@@ -6445,6 +6422,18 @@ function renderAccountRowHtml(
     compactSubHtml = `<div class="account-sub auth-logged-out"><span class="auth-dot-inline"></span><span class="quota-label-text">${loginHint}</span></div>`;
   } else if (hasPageError) {
     compactSubHtml = `<div class="account-sub auth-page-error"><span class="auth-dot-inline error"></span><span class="quota-label-text">${escapeHtml(pageError!)}</span><button class="inline-relogin-btn" data-provider-id="${escapeHtml(acc.providerId)}" data-relogin-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("清理重登")}</button></div>`;
+  } else if (isMobile && hasDetail) {
+    // Wasis v2.8: on the mobile Kontak tab the quota-detail panel is
+    // replaced by the single live one-liner ("Sisa kuota X%"); full detail
+    // stays in the Dashboard modal and the Saya quota card.
+    const remPct = quotaRemainingPct(acc);
+    const oneLiner =
+      remPct !== null
+        ? t("Sisa kuota {0}%", remPct)
+        : (acc.quotaText ?? "").trim() || t("登录后自动同步额度");
+    const oneLinerClass =
+      alertStatus === "critical" ? "account-sub quota-empty" : alertStatus === "low" ? "account-sub quota-low" : "account-sub quota-line";
+    compactSubHtml = `<div class="${oneLinerClass}"><span class="quota-label-text">${escapeHtml(oneLiner)}</span></div>`;
   } else if (!hasDetail) {
     const fallbackLabel = acc.autoAlias
       ? t("登录后自动同步额度")
@@ -6521,6 +6510,7 @@ function renderAccountRowHtml(
           ${!hasDetail && !isLoggedOut && !hasPageError && !switching && cookieInfo ? `<div class="cookie-expiry-line inline ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.shortText)}</span></div>` : ""}
         </div>
         <div class="row-ops">
+          ${isMobile ? `<span class="wx-mob-provider-pill">${escapeHtml(state.providers.find((p) => p.id === acc.providerId)?.shortName ?? acc.providerId)}</span>` : ""}
           ${canReorder ? `
             <div class="reorder-stack">
               <button class="reorder-btn" data-move-uuid="${escapeHtml(acc.uuid)}" data-move-dir="up" title="${tHtml("上移")}" aria-label="${tHtml("上移")}" type="button" ${idx === 0 ? "disabled" : ""}>▲</button>
@@ -6542,8 +6532,8 @@ function renderAccountRowHtml(
           <button class="action-icon-btn danger" data-provider-id="${escapeHtml(acc.providerId)}" data-remove-uuid="${escapeHtml(acc.uuid)}" title="${tHtml("从本机移除")}" type="button">${ICON_TRASH}</button>
         </div>
       </div>
-      ${!isLoggedOut && !hasPageError && acc.quotaDetail ? renderQuotaDetailPanel(acc.quotaDetail, alertStatus, extraDepleted) : ""}
-      ${hasDetail && cookieInfo ? `<div class="cookie-expiry-line ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.shortText)}</span></div>` : ""}
+      ${!isMobile && !isLoggedOut && !hasPageError && acc.quotaDetail ? renderQuotaDetailPanel(acc.quotaDetail, alertStatus, extraDepleted) : ""}
+      ${!isMobile && hasDetail && cookieInfo ? `<div class="cookie-expiry-line ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.shortText)}</span></div>` : ""}
     </div>
   `;
 }
@@ -6863,12 +6853,20 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       : `<div class="im-chat-list wx-mob-chat-list">${entries.map((e) => e.html).join("")}${mobHitsHtml}</div>`;
 
   return `
-    <div class="mobile-im-header wx-mob-header">
+    <div class="mobile-im-header wx-mob-header wx-mob-home-header">
       <div class="mobile-im-title">Wasis</div>
       <div class="mobile-im-header-actions wx-mob-header-actions">
         <button id="mobile-header-camera-btn" class="ghost-icon-btn wx-mob-header-action-btn" type="button" title="${tHtml("camera_not_available")}" aria-label="${tHtml("camera_not_available")}">${ICON_CAMERA}</button>
-        <button id="mobile-header-menu-btn" class="ghost-icon-btn wx-mob-header-action-btn" type="button" title="${tHtml("menu_not_available")}" aria-label="${tHtml("menu_not_available")}">${ICON_MORE_DOTS}</button>
+        <button id="mobile-header-menu-btn" class="ghost-icon-btn wx-mob-header-action-btn" type="button" title="${tHtml("Menu")}" aria-label="${tHtml("Menu")}" aria-haspopup="true" aria-expanded="${mobileHomeMenuOpen ? "true" : "false"}">${ICON_MORE_DOTS}</button>
       </div>
+      ${mobileHomeMenuOpen ? `
+      <div id="mobile-home-menu-backdrop" class="mobile-home-menu-backdrop"></div>
+      <div class="mobile-home-menu" role="menu">
+        <button class="mobile-home-menu-item" data-home-menu-action="new-group" type="button">${tHtml("Grup Estafet Baru")}</button>
+        <button class="mobile-home-menu-item" data-home-menu-action="artifacts" type="button">${tHtml("Semua Artefak")}</button>
+        <button class="mobile-home-menu-item" data-home-menu-action="quota-settings" type="button">${tHtml("Setelan Kuota & API")}</button>
+      </div>
+      ` : ""}
     </div>
     <div class="mobile-search-bar wx-mob-search-bar">
       <span class="mobile-search-icon">${ICON_SEARCH}</span>
@@ -7058,10 +7056,13 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
       `;
 
   return `
-    <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">${tHtml("联系人")}</div>
+    <div class="mobile-im-header wx-mob-header wx-mob-contacts-header">
+      <div class="wx-mob-contacts-title-block">
+        <div class="mobile-im-title">${tHtml("Kontak Agen")}</div>
+        <div class="wx-mob-contacts-sub">${tHtml("{0} akun AI terhubung", state.accounts.length)}</div>
+      </div>
       <div class="mobile-im-header-actions">
-        <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">${ICON_PLUS}</button>
+        <button id="mobile-quick-menu-btn" class="wx-mob-add-btn" type="button" title="${tHtml("快捷菜单")}" aria-label="${tHtml("快捷菜单")}">+ ${tHtml("Tambah")}</button>
       </div>
       ${renderMobileQuickMenu(state)}
     </div>
@@ -7073,9 +7074,74 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
     ${conflictsHtml}
     <div class="mobile-im-scroll">
       <div class="qq-group-list">
+        <button id="mobile-new-group-row-btn" class="wx-mob-new-group-row" type="button">
+          <span class="wx-mob-new-group-icon">${ICON_CONTACTS}</span>
+          <span class="wx-mob-new-group-meta">
+            <span class="wx-mob-new-group-title">${tHtml("Grup Estafet Baru")}</span>
+            <span class="wx-mob-new-group-sub">${tHtml("Kolaborasi A2A multi-agen otomatis")}</span>
+          </span>
+        </button>
         ${groupsHtml}
+        ${providerSectionsHtml.trim() ? `<div class="wx-mob-contacts-label">${tHtml("Daftar Agen Terdaftar")}</div>` : ""}
         ${providerSectionsHtml}
         ${extSectionHtml}
+      </div>
+    </div>
+  `;
+}
+
+// Wasis v2.8: quota summary card on the mobile Saya tab — one row per
+// account (deduped by account id) from live data: remaining percent from
+// quotaRemainingPct(), tone from resolveQuotaState(). No hardcoded numbers.
+function renderMobileQuotaSummaryCard(state: ManagerSnapshot): string {
+  const seen = new Set<string>();
+  const rows: Array<{ name: string; label: string; pct: number | null; tone: string }> = [];
+  for (const acc of state.accounts) {
+    const key = `${acc.providerId}:${acc.uuid}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const name = sanitizeAccountDisplayName(state, acc);
+    const rem = quotaRemainingPct(acc);
+    if (rem !== null) {
+      const qs = resolveQuotaState(acc);
+      rows.push({
+        name,
+        label: rem === 0 ? `${rem}% (${t("用尽")})` : `${rem}%`,
+        pct: rem,
+        tone: qs.status === "critical" ? "critical" : qs.status === "low" ? "low" : "normal",
+      });
+    } else if ((acc.quotaText ?? "").trim()) {
+      rows.push({ name, label: acc.quotaText!.trim(), pct: null, tone: "normal" });
+    } else {
+      rows.push({
+        name,
+        label: acc.authState === "logged_out" ? t("account_not_logged_in") : "—",
+        pct: null,
+        tone: "normal",
+      });
+    }
+  }
+  if (rows.length === 0) return "";
+  return `
+    <div class="wx-mob-quota-card">
+      <button id="mobile-quota-card-btn" class="wx-mob-quota-card-head" type="button" title="${tHtml("额度与登录态看板")}">
+        <span class="wx-mob-quota-card-title">${tHtml("Ringkasan Kuota Akun")}</span>
+        <span class="wx-mob-quota-card-count">${tHtml("{0} Akun", rows.length)}</span>
+      </button>
+      <div class="wx-mob-quota-rows">
+        ${rows
+          .map(
+            (r) => `
+          <div class="wx-mob-quota-row">
+            <div class="wx-mob-quota-row-top">
+              <span class="wx-mob-quota-name">${escapeHtml(r.name)}</span>
+              <span class="wx-mob-quota-pct ${r.tone}">${escapeHtml(r.label)}</span>
+            </div>
+            ${r.pct !== null ? `<div class="wx-mob-quota-track"><div class="wx-mob-quota-fill ${r.tone}" style="width:${r.pct}%"></div></div>` : ""}
+          </div>
+        `
+          )
+          .join("")}
       </div>
     </div>
   `;
@@ -7086,6 +7152,9 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
   const supportsPool = supportsAccountProxy(state.platform);
   const poolCount = (state.proxyPools ?? []).length;
   const extCount = (state.externalAgents ?? []).length;
+  const museConnected = state.accounts.some(
+    (a) => a.providerId === "muse" && a.authState === "authenticated"
+  );
 
   return `
     <div class="mobile-im-header wx-mob-header">
@@ -7094,11 +7163,37 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
     <div class="mobile-im-scroll">
       <div class="me-scroll-content">
         <div class="me-profile-card">
-          ${renderAppLogoSvg("me-profile-logo")}
+          <div class="me-profile-avatar">W</div>
           <div class="me-profile-meta">
-            <div class="me-profile-name">Wasis</div>
+            <div class="me-profile-name">${tHtml("Workspace Utama")}</div>
             <div class="me-profile-sub">${tHtml("{0} 个账号 · {1} 个群聊 · {2} 个 API/CLI", state.accounts.length, state.groupChats.length, extCount)}</div>
           </div>
+          <span class="me-profile-status">${tHtml("Aktif")}</span>
+        </div>
+
+        ${renderMobileQuotaSummaryCard(state)}
+
+        <div class="me-section">
+          <button id="me-artifacts-btn" class="me-cell me-cell-plain" type="button">
+            <span class="me-cell-main">
+              <span class="me-cell-label">${tHtml("Arsip Artefak & Hasil Kerja")}</span>
+            </span>
+            <span class="me-cell-arrow">›</span>
+          </button>
+          <button id="me-relay-rules-btn" class="me-cell me-cell-plain" type="button">
+            <span class="me-cell-main">
+              <span class="me-cell-label">${tHtml("Aturan Estafet A2A")}</span>
+            </span>
+            <span class="me-cell-val">${tHtml("自动")}</span>
+            <span class="me-cell-arrow">›</span>
+          </button>
+          <button id="me-provider-conn-btn" class="me-cell me-cell-plain" type="button">
+            <span class="me-cell-main">
+              <span class="me-cell-label">${tHtml("Koneksi Penyedia (Muse)")}</span>
+            </span>
+            <span class="me-cell-val ${museConnected ? "me-cell-val-blue" : ""}">${museConnected ? tHtml("Terhubung") : tHtml("account_not_logged_in")}</span>
+            <span class="me-cell-arrow">›</span>
+          </button>
         </div>
 
         <div class="me-section-title">${tHtml("账号与协作")}</div>
@@ -7119,15 +7214,6 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
               <span class="me-cell-sub">${tHtml("添加 ChatGPT / Claude / Gemini 或任意 AI 网站")}</span>
             </span>
             <span class="me-cell-val">${(state.customProviders ?? []).length}</span>
-            <span class="me-cell-arrow">›</span>
-          </button>
-          <button id="open-prompt-templates-btn" class="me-cell" type="button">
-            <span class="me-cell-icon">${ICON_TEMPLATE}</span>
-            <span class="me-cell-main">
-              <span class="me-cell-label">${tHtml("Prompt 快捷指令模板")}</span>
-              <span class="me-cell-sub">${tHtml("在对话输入 / 快速调用常用提示词")}</span>
-            </span>
-            <span class="me-cell-val">${(state.promptTemplates ?? []).length}</span>
             <span class="me-cell-arrow">›</span>
           </button>
           <button id="sync-btn" class="me-cell" type="button">
@@ -7653,10 +7739,8 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
       <div class="group-composer cue-direct-composer">
         ${attachRowHtml}
         <input id="direct-file-input" type="file"${fileAcceptAttr} multiple hidden />
-        <div id="direct-slash-menu" class="group-mention-menu slash-menu" hidden></div>
         <div class="group-input-row">
           <button id="direct-attach-btn" class="btn direct-attach-btn" type="button" title="${escapeHtml(attachTitle)}" ${cueDirectSending ? "disabled" : ""}>+</button>
-          <button id="direct-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("管理 / 插入 Prompt 模板（输入 / 也可呼出）")}">${ICON_TEMPLATE}</button>
           <textarea
             id="cue-direct-input"
             class="group-chat-input"
@@ -8935,6 +9019,10 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     : activeGroup.messages;
 
   let prevGroupMsgMs: number | null = null;
+  // Wasis v2.8: previous message, for first-vs-continuation bubble styling
+  // (tail + name row only on the first bubble of a sender run, mobile only).
+  let prevGroupMsg: GroupChatMessage | null = null;
+  const isMobileStage = isMobilePlatform(state.platform);
   const msgsHtml =
     activeGroup.messages.length === 0
       ? `
@@ -8952,12 +9040,15 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
         `
         : visibleGroupMessages
             .map((msg: GroupChatMessage) => {
+            const prevMsg = prevGroupMsg;
+            prevGroupMsg = msg;
             const showTimeDivider = shouldShowChatTimeDivider(prevGroupMsgMs, msg.createdAtMs);
             prevGroupMsgMs = msg.createdAtMs;
             const timeDividerHtml = showTimeDivider
               ? `<div class="chat-time-divider"><span>${escapeHtml(formatChatDividerTime(msg.createdAtMs))}</span></div>`
               : "";
             if (msg.role === "user") {
+              const isUserContinuation = isMobileStage && prevMsg?.role === "user";
               const targetSummary =
                 !msg.content.includes("@") &&
                 msg.targets.length > 0 &&
@@ -8978,13 +9069,14 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                 ${timeDividerHtml}
                 <div class="group-msg user" data-msg-id="${escapeHtml(msg.id)}">
                   <div class="group-msg-user-col">
-                    <div class="group-bubble user">
+                    <div class="group-bubble user ${isUserContinuation ? "msg-next" : "msg-first"}">
                       ${targetSummary}
                       <div class="group-msg-text md-rendered">${renderMessageTextWithMentions(msg.content, memberAliases)}</div>
                       <div class="group-save-ctx-wrap">
                         <button class="group-pin-icon-btn" data-copy-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("复制消息")}" aria-label="${tHtml("复制消息")}" type="button">${ICON_COPY}</button>
                         <button class="group-pin-icon-btn" data-pin-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("沉淀到共享上下文")}" aria-label="${tHtml("沉淀到共享上下文")}" type="button">${ICON_PIN}</button>
                       </div>
+                      ${isMobileStage ? `<div class="group-bubble-meta"><span class="group-msg-time">${escapeHtml(formatShortTime(msg.createdAtMs))}</span></div>` : ""}
                     </div>
                   </div>
                   ${renderUserAvatarHtml()}
@@ -9023,14 +9115,42 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               msg.stageLabel && !isRelayStage
                 ? `<span class="group-stage-pill">${escapeHtml(groupStageDisplayLabel(msg.stageLabel))}</span>`
                 : "";
-            const headPills = [
-              meta ? `<span class="group-provider-tag">${escapeHtml(meta.providerShort)}</span>` : "",
-              msg.autoRoutedChannel ? `<span class="group-auto-pill" title="${tHtml("由渠道按剩余额度自动选号")}">${tHtml("自动选号")}</span>` : "",
-              stagePill,
-              statusPill,
-            ]
+            // Wasis v2.8: continuation = previous visible message from the
+            // same sender (mobile only). Continuation bubbles get no tail,
+            // no name row and a spacer instead of the avatar.
+            const isContinuation =
+              isMobileStage &&
+              Boolean(
+                prevMsg &&
+                  prevMsg.role !== "user" &&
+                  prevMsg.sender &&
+                  senderKey &&
+                  sameAccountKey(prevMsg.sender, senderKey)
+              );
+            const providerTagHtml = meta
+              ? `<span class="group-provider-tag">${escapeHtml(meta.providerShort)}</span>`
+              : "";
+            const autoPillHtml = msg.autoRoutedChannel
+              ? `<span class="group-auto-pill" title="${tHtml("由渠道按剩余额度自动选号")}">${tHtml("自动选号")}</span>`
+              : "";
+            // Wasis v2.8: on mobile the provider tag + relay pill move into
+            // the bubble name row (first bubble of a sender run); the head
+            // row above the bubble keeps only auto/stage/status pills.
+            const headPills = (
+              isMobileStage
+                ? [autoPillHtml, stagePill, statusPill]
+                : [providerTagHtml, autoPillHtml, stagePill, statusPill]
+            )
               .filter(Boolean)
               .join("");
+            const headMetaHtml =
+              isMobileStage && !isContinuation && (providerTagHtml || relayPill)
+                ? `<span class="group-bubble-head-meta">${providerTagHtml}${providerTagHtml && relayPill ? `<span class="group-bubble-head-sep">•</span>` : ""}${relayPill}</span>`
+                : "";
+            // Wasis v2.8: on mobile the relay pill lives in the name row of
+            // the first bubble; continuation bubbles keep it in the bottom
+            // meta next to the time.
+            const bottomRelayPill = !isMobileStage || isContinuation ? relayPill : "";
             // MusK v2.3 Fase 1: role badge next to the sender name in group
             // mode — Moderator badge for the group moderator, otherwise the
             // member's saved role from group.memberRoles.
@@ -9125,19 +9245,23 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
             return `
               ${timeDividerHtml}
               <div class="group-msg assistant" data-msg-id="${escapeHtml(msg.id)}">
-                <button class="group-msg-avatar-btn" type="button" title="${meta?.isExternal ? t("点击编辑「{0}」配置", escapeHtml(senderDisplayName)) : t("点击切换到「{0}」原生会话页", escapeHtml(senderDisplayName))}" ${jumpAttrs}>
+                ${isContinuation
+                  ? `<span class="group-msg-avatar-spacer" aria-hidden="true"></span>`
+                  : `<button class="group-msg-avatar-btn" type="button" title="${meta?.isExternal ? t("点击编辑「{0}」配置", escapeHtml(senderDisplayName)) : t("点击切换到「{0}」原生会话页", escapeHtml(senderDisplayName))}" ${jumpAttrs}>
                   ${renderMemberAvatarNode(state, meta?.acc, senderDisplayName, "", meta?.ext?.kind, senderKey ? accountColorForKey(senderKey) : undefined)}
-                </button>
+                </button>`}
                 <div class="group-msg-col">
                   ${headPills ? `<div class="group-msg-head">${headPills}</div>` : ""}
-                  <div class="group-bubble assistant ${msg.status === "needs_auth" ? "needs-auth" : msg.status === "error" ? "has-error" : ""}">
+                  <div class="group-bubble assistant ${msg.status === "needs_auth" ? "needs-auth" : msg.status === "error" ? "has-error" : ""} ${isContinuation ? "msg-next" : "msg-first"}">
+                    ${isContinuation ? "" : `
                     <div class="group-bubble-name">
                       <span class="group-msg-name" ${senderKey ? `style="color:${accountColorForKey(senderKey)}"` : ""}>${escapeHtml(senderDisplayName)}</span>
                       ${roleBadgeHtml}
-                    </div>
+                      ${headMetaHtml}
+                    </div>`}
                     ${bodyContent}
                     <div class="group-bubble-meta">
-                      ${relayPill}
+                      ${bottomRelayPill}
                       <span class="group-msg-time">${escapeHtml(formatShortTime(msg.createdAtMs))}</span>
                     </div>
                     ${authCard}
@@ -9188,6 +9312,26 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     })
     .join("");
 
+  // Wasis v2.8: Artefak sheet content (shared by the desktop + mobile
+  // headers — only one renders at a time). On mobile the menu becomes a
+  // bottom sheet: drag handle, title + group subtitle, Tutup button. The
+  // handle/head are hidden on desktop via CSS (.wx-artifact-sheet uses
+  // display:contents there), so the desktop dropdown is unchanged.
+  const artifactMenuInnerHtml = `
+    <div class="wx-artifact-sheet">
+      <div class="musk-sheet-handle" aria-hidden="true"></div>
+      <div class="wx-artifact-sheet-head">
+        <div class="wx-artifact-sheet-head-text">
+          <div class="wx-artifact-sheet-title">${tHtml("Artefak")}</div>
+          <div class="wx-artifact-sheet-sub">${escapeHtml(activeGroup.name)}</div>
+        </div>
+        <button id="group-artifacts-close-btn" class="wx-artifact-close-btn" type="button">${tHtml("关闭")}</button>
+      </div>
+      <button id="group-summarize-btn" class="wx-artifact-item ${summarizingGroupId === activeGroup.id ? "active" : ""}" type="button" title="${tHtml("Rangkum diskusi")}" ${activeGroup.messages.length === 0 || summarizingGroupId === activeGroup.id ? "disabled" : ""}>${summarizingGroupId === activeGroup.id ? tHtml("Merangkum…") : tHtml("Rangkum diskusi")}</button>
+      <button id="group-export-md-btn" class="wx-artifact-item" type="button" title="${tHtml("Ekspor grup chat")}" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("Ekspor")}</button>
+    </div>
+  `;
+
   const desktopHeaderHtml = `
     <div class="group-chat-header wx-group-header" data-wx-drag="1">
       <div class="group-header-main" data-wx-drag="1">
@@ -9204,34 +9348,34 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
         <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
         <div class="wx-artifact-wrap">
           <button id="group-artifacts-btn" class="wx-hdr-btn" type="button" title="${tHtml("Artefak")}" aria-haspopup="true">${tHtml("Artefak")}</button>
-          <div class="wx-artifact-menu" role="menu">
-            <button id="group-summarize-btn" class="wx-artifact-item ${summarizingGroupId === activeGroup.id ? "active" : ""}" type="button" title="${tHtml("Rangkum diskusi")}" ${activeGroup.messages.length === 0 || summarizingGroupId === activeGroup.id ? "disabled" : ""}>${summarizingGroupId === activeGroup.id ? tHtml("Merangkum…") : tHtml("Rangkum diskusi")}</button>
-            <button id="group-export-md-btn" class="wx-artifact-item" type="button" title="${tHtml("Ekspor grup chat")}" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("Ekspor")}</button>
-          </div>
+          <div class="wx-artifact-menu" role="menu">${artifactMenuInnerHtml}</div>
         </div>
         <button id="group-knowledge-btn" class="wx-hdr-btn ${knowledgeCount > 0 ? "active" : ""}" type="button" title="${tHtml("共享上下文与技能")}">${tHtml("知识库{0}", knowledgeCount > 0 ? ` (${knowledgeCount})` : "")}</button>
       </div>
     </div>
   `;
 
+  const groupInitials =
+    Array.from(activeGroup.name.trim()).slice(0, 2).join("").toUpperCase() || "G";
+
   const mobileHeaderHtml = `
     <div class="group-chat-header wx-mob-group-header">
       <div class="wx-mob-group-top-row">
         <div class="wx-mob-group-left">
-          <button id="mobile-group-back-btn" class="ghost-icon-btn mobile-chat-back-btn" type="button" title="${tHtml("返回消息列表")}">←</button>
+          <button id="mobile-group-back-btn" class="mobile-chat-back-btn" type="button" title="${tHtml("返回消息列表")}" aria-label="${tHtml("返回消息列表")}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
           <button class="wx-mob-group-ident" data-open-group-info type="button" title="${tHtml("Info grup")}">
-            <span class="group-chat-title wx-mob-group-title">${escapeHtml(activeGroup.name)}</span>
-            <span class="wx-mob-group-sub">${escapeHtml(groupHeaderSubtext(state, activeGroup))}</span>
+            <span class="wx-mob-group-avatar">${escapeHtml(groupInitials)}</span>
+            <span class="wx-mob-group-ident-text">
+              <span class="group-chat-title wx-mob-group-title">${escapeHtml(activeGroup.name)}</span>
+              <span class="wx-mob-group-sub">${escapeHtml(groupHeaderMobileSubtext(state, activeGroup))}</span>
+            </span>
           </button>
         </div>
         <div class="wx-mob-group-right">
           <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
           <div class="wx-artifact-wrap">
-            <button id="group-artifacts-btn" class="wx-hdr-btn" type="button" title="${tHtml("Artefak")}" aria-haspopup="true">${tHtml("Artefak")}</button>
-            <div class="wx-artifact-menu" role="menu">
-              <button id="group-summarize-btn" class="wx-artifact-item ${summarizingGroupId === activeGroup.id ? "active" : ""}" type="button" title="${tHtml("Rangkum diskusi")}" ${activeGroup.messages.length === 0 || summarizingGroupId === activeGroup.id ? "disabled" : ""}>${summarizingGroupId === activeGroup.id ? tHtml("Merangkum…") : tHtml("Rangkum diskusi")}</button>
-              <button id="group-export-md-btn" class="wx-artifact-item" type="button" title="${tHtml("Ekspor grup chat")}" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("Ekspor")}</button>
-            </div>
+            <button id="group-artifacts-btn" class="wx-hdr-btn icon-only wx-mob-artifact-btn" type="button" title="${tHtml("Artefak")}" aria-haspopup="true">${ICON_DOC}${activeGroup.messages.length > 0 ? `<span class="wx-mob-artifact-dot" aria-hidden="true"></span>` : ""}</button>
+            <div class="wx-artifact-menu" role="menu">${artifactMenuInnerHtml}</div>
           </div>
           <button id="mobile-group-tools-toggle-btn" class="wx-hdr-btn icon-only ${mobileGroupToolsOpen ? "active" : ""}" type="button" title="${tHtml("群成员与工具")}">${ICON_MORE_DOTS}</button>
         </div>
@@ -9313,6 +9457,25 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     </div>
   `;
 
+  // Wasis v2.8: typing bar under the message area (mobile only) — shows the
+  // first member with a pending message, using the same pending states as
+  // the in-bubble .group-msg-pending render (queued/sending/streaming).
+  const typingNames = Array.from(
+    new Set(
+      activeGroup.messages
+        .filter(
+          (m) =>
+            m.status === "queued" || m.status === "sending" || m.status === "streaming"
+        )
+        .map((m) => resolveGroupMessageSenderName(state, m))
+        .filter((n) => Boolean(n))
+    )
+  );
+  const typingBarHtml =
+    isMobile && typingNames.length > 0
+      ? `<div class="wx-typing-bar"><span>${escapeHtml(t("{0} sedang menyusun estafet", typingNames[0]))}</span><span class="wx-typing-dots" aria-hidden="true"><i class="wx-typing-dot"></i><i class="wx-typing-dot"></i><i class="wx-typing-dot"></i></span></div>`
+      : "";
+
   return `
     <main class="group-chat-stage">
       ${isMobile ? mobileHeaderHtml : desktopHeaderHtml}
@@ -9326,6 +9489,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           : ""
       }
       <div class="group-messages" data-chat-scroll-key="group:${escapeHtml(activeGroup.id)}">${msgsHtml}</div>
+      ${typingBarHtml}
       <div class="group-composer ${!isMobile ? "wx-group-composer" : ""}">
         ${
           !isMobile
@@ -9378,76 +9542,31 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           }
           `
             : `
-        <div class="group-target-chips grouped">
-          <button class="group-target-chip ${selectedTargets.length === 0 && selectedAutoIds.length === 0 ? "active" : ""}" data-group-target="all" type="button">${tHtml("全体成员")}</button>
-          ${targetCategories
-            .map((cat) => {
-              const allCatSelected =
-                cat.items.length > 0 &&
-                cat.items.every((m) => selectedTargets.some((t) => sameAccountKey(t, m.key)));
-              const isAutoActive = selectedAutoIds.includes(cat.id);
-              const autoBtnHtml =
-                cat.items.length >= 2
-                  ? `<button
-                      class="group-target-chip target-auto-chip ${isAutoActive ? "active" : ""}"
-                      data-group-target-auto="${escapeHtml(cat.id)}"
-                      title="${tHtml("{0} 按剩余额度自动轮换选号（与该类具体 @ 互斥）", escapeHtml(cat.label))}"
-                      type="button"
-                    >${tHtml("自动")}</button>`
-                  : "";
-              return `
-                <div class="target-category-group">
-                  <button
-                    class="target-category-badge ${allCatSelected || isAutoActive ? "active" : ""}"
-                    data-group-target-cat="${escapeHtml(cat.id)}"
-                    title="${tHtml("{0} · 点击全选或取消该类全部成员", escapeHtml(cat.label))}"
-                    aria-label="${escapeHtml(cat.label)}"
-                    type="button"
-                  >${renderCategoryIcon(state, cat)}</button>
-                  <div class="target-category-items">
-                    ${autoBtnHtml}
-                    ${cat.items
-                      .map((m) => {
-                        const selectedIdx = selectedTargets.findIndex((t) =>
-                          sameAccountKey(t, m.key)
-                        );
-                        const activeTarget = selectedIdx >= 0;
-                        const orderPrefix =
-                          workflowMode === "review" && activeTarget
-                            ? `${selectedIdx + 1}·`
-                            : "";
-                        const targetOnline = isMemberOnline(state, m.key);
-                        return `
-                          <button
-                            class="group-target-chip ${activeTarget ? "active" : ""}"
-                            data-group-target-provider="${escapeHtml(m.key.providerId)}"
-                            data-group-target-uuid="${escapeHtml(m.key.uuid)}"
-                            type="button"
-                          ><span class="group-target-dot" style="background:${targetOnline ? "var(--online)" : "var(--text-muted)"}" title="${targetOnline ? tHtml("在线") : tHtml("离线")}"></span>${orderPrefix}<span style="color:${accountColorForKey(m.key)}">@${escapeHtml(m.alias)}</span></button>
-                        `;
-                      })
-                      .join("")}
-                  </div>
-                </div>
-              `;
-            })
-            .join("")}
+        ${mobileGroupTargetPopoverOpen ? `
+        <div class="wx-mob-target-popover" role="dialog" aria-label="${tHtml("Kontrol Estafet & Mention")}">
+          <div class="wx-mob-target-popover-head">
+            <span>${tHtml("Kontrol Estafet & Mention")}</span>
+            <button id="wx-mob-target-popover-close" class="wx-drawer-close" type="button" aria-label="${tHtml("关闭")}">×</button>
+          </div>
+          <div class="group-target-chips grouped">
+            <button class="group-target-chip ${selectedTargets.length === 0 && selectedAutoIds.length === 0 ? "active" : ""}" data-group-target="all" type="button">${tHtml("全体成员")}</button>
+            ${desktopTargetChipsHtml}
+          </div>
         </div>
-        <div id="group-target-hint" class="group-composer-hint">${escapeHtml(targetHint)}</div>
+        ` : ""}
         `
         }
         <div class="group-input-wrap">
           <div id="group-mention-menu" class="group-mention-menu" hidden></div>
-          <div id="group-slash-menu" class="group-mention-menu slash-menu" hidden></div>
           <div class="group-input-row">
             <div class="group-input-capsule">
-              <button id="group-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Prompt 快捷指令模板（输入 / 呼出）")}">${ICON_TEMPLATE}</button>
+              ${isMobilePlatform(state.platform) ? `<button id="group-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Kontrol Estafet & Mention")}">${ICON_TEMPLATE}</button>` : ""}
               <textarea
                 id="group-chat-input"
                 class="group-chat-input"
                 rows="${isMobilePlatform(state.platform) ? 1 : 2}"
                 maxlength="4000"
-                placeholder="${isMobilePlatform(state.platform) ? t("Ketik perintah atau / ...") : t("输入消息，输入 @ 可点名成员，输入 / 可调出提示词模板（Enter 发送，Shift+Enter 换行）")}"
+                placeholder="${isMobilePlatform(state.platform) ? t("Ketik perintah...") : t("Tulis pesan, @ untuk anggota (Enter kirim, Shift+Enter baris baru)")}"
               >${escapeHtml(draftVal)}</textarea>
             </div>
             <button id="group-send-btn" class="btn primary group-send-btn" type="button" ${groupSending ? "disabled" : ""}><span class="group-send-icon">${ICON_SEND}</span><span class="group-send-label">${groupSending ? t("发送中…") : t("发送")}</span></button>
@@ -9494,9 +9613,6 @@ function render(): void {
     "custom-site-short",
     "custom-site-url",
     "custom-site-hosts",
-    "tpl-shortcut-input",
-    "tpl-title-input",
-    "tpl-content-input",
     "pool-name-input",
     "pool-proxies-input",
     "pool-timezone-input",
@@ -9624,6 +9740,27 @@ function render(): void {
 }
 
 function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
+  // Wasis v2.8: "Semua Artefak" (Beranda ⋮ menu) and "Arsip Artefak" (Saya)
+  // open the Artefak sheet of the active group; if no group is active yet,
+  // select the first one, then open the sheet once the room renders
+  // (consumed at the end of bindEvents).
+  const openArtifactsForActiveGroup = async () => {
+    const gid = state.activeGroupId ?? state.groupChats[0]?.id;
+    if (!gid) {
+      showHeaderActionToast(t("Belum ada grup"));
+      return;
+    }
+    mobileHomeMenuOpen = false;
+    mobileQuickMenuOpen = false;
+    viewMode = "groups";
+    mobileGroupListOpen = false;
+    if (gid !== state.activeGroupId) {
+      await callCommand("select_group_chat", { groupId: gid });
+    }
+    openArtifactMenuAfterRender = true;
+    render();
+  };
+
   const openSyncModal = async () => {
     if (modal.kind !== "none") return;
     let savedRelay = "";
@@ -9733,7 +9870,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (!next || mobileTab === next) return;
       mobileTab = next;
       mobileQuickMenuOpen = false;
+      mobileHomeMenuOpen = false;
       mobileGroupToolsOpen = false;
+      mobileGroupTargetPopoverOpen = false;
+      openArtifactMenuAfterRender = false;
       mobileGroupListOpen = true;
       render();
     });
@@ -10247,6 +10387,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   };
   document.querySelector("#create-group-btn")?.addEventListener("click", handleOpenCreateGroup);
   document.querySelector("#stage-create-group-btn")?.addEventListener("click", handleOpenCreateGroup);
+  // Wasis v2.8: "Grup Estafet Baru" row on the mobile Kontak tab.
+  document.querySelector("#mobile-new-group-row-btn")?.addEventListener("click", handleOpenCreateGroup);
 
   const handleOpenExternalAgents = async (ev: Event) => {
     ev.stopPropagation();
@@ -10298,6 +10440,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const gid = row.dataset.selectGroupId;
       if (!gid) return;
       clearUnreadForTarget(unreadKeyForGroup(gid));
+      // Wasis v2.8: leaving a group room closes the target-picker popover.
+      mobileGroupTargetPopoverOpen = false;
       if (isMobilePlatform(state.platform)) {
         viewMode = "groups";
         mobileQuickMenuOpen = false;
@@ -10460,6 +10604,18 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         ?.querySelector(".wx-artifact-menu")
         ?.classList.toggle("open");
     });
+  });
+
+  // Wasis v2.8: close the Artefak sheet via its Tutup button or by tapping
+  // the dimmed backdrop (mobile bottom sheet only).
+  document.querySelector("#group-artifacts-close-btn")?.addEventListener("click", () => {
+    document.querySelector(".wx-artifact-menu")?.classList.remove("open");
+  });
+
+  document.querySelector(".wx-artifact-menu")?.addEventListener("click", (ev) => {
+    if (isMobilePlatform(state.platform) && ev.target === ev.currentTarget) {
+      (ev.currentTarget as HTMLElement).classList.remove("open");
+    }
   });
 
   // MusK v2: summarize the group discussion. The backend appends the summary
@@ -10675,6 +10831,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (!state.activeGroupId) return;
     groupTargets[state.activeGroupId] = [];
     groupAutoChannels[state.activeGroupId] = [];
+    // Wasis v2.8: picking a target closes the mobile popover.
+    mobileGroupTargetPopoverOpen = false;
     rerenderPreservingScroll();
   });
 
@@ -10695,6 +10853,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         );
       }
       groupAutoChannels[gid] = currentAuto;
+      // Wasis v2.8: picking a target closes the mobile popover.
+      mobileGroupTargetPopoverOpen = false;
       rerenderPreservingScroll();
     });
   });
@@ -10728,6 +10888,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         groupTargets[gid] = current;
         groupAutoChannels[gid] = (groupAutoChannels[gid] ?? []).filter((c) => c !== catId);
       }
+      // Wasis v2.8: picking a target closes the mobile popover.
+      mobileGroupTargetPopoverOpen = false;
       rerenderPreservingScroll();
     });
   });
@@ -10748,6 +10910,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         groupAutoChannels[gid] = (groupAutoChannels[gid] ?? []).filter((c) => c !== catId);
       }
       groupTargets[gid] = current;
+      // Wasis v2.8: picking a target closes the mobile popover.
+      mobileGroupTargetPopoverOpen = false;
       rerenderPreservingScroll();
     });
   });
@@ -10784,6 +10948,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       groupAutoChannels[gid] = chosenAutoChannels;
     }
     groupSending = true;
+    // Wasis v2.8: sending closes the lightning target-picker popover; the
+    // target state itself is NOT reset (same as before).
+    mobileGroupTargetPopoverOpen = false;
     forceChatScrollBottomKeys.add(`group:${gid}`);
     groupDrafts[gid] = "";
     render();
@@ -10807,140 +10974,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       render();
       restoreScrollPosition();
     }
-  };
-
-  const bindSlashTemplateMenu = (
-    inputEl: HTMLTextAreaElement | null,
-    menuEl: HTMLElement | null,
-    onDraftChange: (nextVal: string) => void
-  ): { isOpen: () => boolean; handleKeyDown: (ev: KeyboardEvent) => boolean } => {
-    const templates = state.promptTemplates ?? [];
-    let activeStart = -1;
-    let activeIdx = 0;
-    let filtered: PromptTemplate[] = [];
-
-    const hide = () => {
-      activeStart = -1;
-      activeIdx = 0;
-      filtered = [];
-      if (menuEl) {
-        menuEl.hidden = true;
-        menuEl.innerHTML = "";
-      }
-    };
-
-    const applyCandidate = (idx: number) => {
-      const picked = filtered[idx];
-      if (!picked || !inputEl || activeStart < 0) return;
-      const cursor = inputEl.selectionStart ?? inputEl.value.length;
-      const val = inputEl.value;
-      const nextVal = val.slice(0, activeStart) + picked.content + val.slice(cursor);
-      inputEl.value = nextVal;
-      onDraftChange(nextVal);
-      const nextCursor = activeStart + picked.content.length;
-      inputEl.setSelectionRange(nextCursor, nextCursor);
-      hide();
-    };
-
-    const renderMenu = () => {
-      if (!menuEl || filtered.length === 0) {
-        hide();
-        return;
-      }
-      if (activeIdx >= filtered.length) activeIdx = 0;
-      if (activeIdx < 0) activeIdx = filtered.length - 1;
-      menuEl.innerHTML =
-        `<div class="group-mention-group-title">${tHtml("快捷指令模板（↑↓选择 · Enter插入）")}</div>` +
-        filtered
-          .map(
-            (t, i) => `
-          <button class="group-mention-item ${i === activeIdx ? "active" : ""}" data-slash-idx="${i}" type="button">
-            <span class="group-mention-item-label">/${escapeHtml(t.shortcut)} · ${escapeHtml(t.title)}</span>
-            <span class="group-mention-item-sub">${escapeHtml(t.content.slice(0, 48))}</span>
-          </button>
-        `
-          )
-          .join("");
-      menuEl.hidden = false;
-      menuEl.querySelectorAll<HTMLButtonElement>("[data-slash-idx]").forEach((btn) => {
-        btn.addEventListener("mousedown", (ev) => {
-          ev.preventDefault();
-          const idx = Number(btn.dataset.slashIdx ?? "-1");
-          if (idx >= 0) applyCandidate(idx);
-        });
-      });
-      menuEl
-        .querySelector<HTMLElement>(".group-mention-item.active")
-        ?.scrollIntoView({ block: "nearest" });
-    };
-
-    const sync = () => {
-      if (!inputEl || !menuEl || templates.length === 0) {
-        hide();
-        return;
-      }
-      const cursor = inputEl.selectionStart ?? inputEl.value.length;
-      const before = inputEl.value.slice(0, cursor);
-      const m = /(?:^|\s)\/([^\s]*)$/.exec(before);
-      if (!m) {
-        hide();
-        return;
-      }
-      const queryLower = m[1].toLowerCase();
-      const slashStart = m.index + (m[0].startsWith("/") ? 0 : 1);
-      const matched = templates.filter(
-        (t) =>
-          !queryLower ||
-          t.shortcut.toLowerCase().includes(queryLower) ||
-          t.title.toLowerCase().includes(queryLower) ||
-          t.content.toLowerCase().includes(queryLower)
-      );
-      if (matched.length === 0) {
-        hide();
-        return;
-      }
-      activeStart = slashStart;
-      filtered = matched.slice(0, 12);
-      activeIdx = 0;
-      renderMenu();
-    };
-
-    inputEl?.addEventListener("input", sync);
-    inputEl?.addEventListener("click", sync);
-    inputEl?.addEventListener("blur", () => {
-      window.setTimeout(hide, 120);
-    });
-
-    return {
-      isOpen: () => Boolean(menuEl && !menuEl.hidden && filtered.length > 0),
-      handleKeyDown: (ev: KeyboardEvent) => {
-        if (!menuEl || menuEl.hidden || filtered.length === 0) return false;
-        if (ev.key === "ArrowDown") {
-          ev.preventDefault();
-          activeIdx = (activeIdx + 1) % filtered.length;
-          renderMenu();
-          return true;
-        }
-        if (ev.key === "ArrowUp") {
-          ev.preventDefault();
-          activeIdx = (activeIdx - 1 + filtered.length) % filtered.length;
-          renderMenu();
-          return true;
-        }
-        if ((ev.key === "Enter" && !ev.isComposing) || ev.key === "Tab") {
-          ev.preventDefault();
-          applyCandidate(activeIdx);
-          return true;
-        }
-        if (ev.key === "Escape") {
-          ev.preventDefault();
-          ev.stopPropagation();
-          hide();
-          return true;
-        }
-        return false;
-      },
-    };
   };
 
   const groupInputEl = document.querySelector<HTMLTextAreaElement>("#group-chat-input");
@@ -11191,14 +11224,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       renderMentionMenu();
     };
 
-    const groupSlashMenuCtrl = bindSlashTemplateMenu(
-      groupInputEl,
-      document.querySelector<HTMLElement>("#group-slash-menu"),
-      (nextVal) => {
-        groupDrafts[activeGid] = nextVal;
-      }
-    );
-
     groupInputEl.addEventListener("input", () => {
       groupDrafts[activeGid] = groupInputEl.value;
       syncInlineMentionAutoExclusion();
@@ -11237,9 +11262,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           hideMentionMenu();
           return;
         }
-      }
-      if (groupSlashMenuCtrl.handleKeyDown(ev)) {
-        return;
       }
       if (ev.key === "Enter" && !ev.isComposing && (!ev.shiftKey || ev.metaKey || ev.ctrlKey)) {
         ev.preventDefault();
@@ -13151,17 +13173,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         void appendDirectFiles(pasted);
       }
     });
-    const cueSlashCtrl = bindSlashTemplateMenu(
-      cueDirectInput,
-      document.querySelector<HTMLElement>("#direct-slash-menu"),
-      (nextVal) => {
-        cueDirectDrafts[activeDraftKey] = nextVal;
-      }
-    );
     cueDirectInput?.addEventListener("keydown", (e) => {
-      if (cueSlashCtrl.handleKeyDown(e)) {
-        return;
-      }
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         void submitCueDirect();
@@ -13275,8 +13287,34 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     showHeaderActionToast(t("camera_not_available"));
   });
 
-  document.querySelector("#mobile-header-menu-btn")?.addEventListener("click", () => {
-    showHeaderActionToast(t("menu_not_available"));
+  document.querySelector("#mobile-header-menu-btn")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    mobileHomeMenuOpen = !mobileHomeMenuOpen;
+    rerenderPreservingScroll();
+  });
+
+  document.querySelector("#mobile-home-menu-backdrop")?.addEventListener("click", () => {
+    mobileHomeMenuOpen = false;
+    rerenderPreservingScroll();
+  });
+
+  // Wasis v2.8: Beranda "⋮" menu — each item calls the existing function.
+  document.querySelectorAll<HTMLElement>("[data-home-menu-action]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const action = btn.dataset.homeMenuAction;
+      mobileHomeMenuOpen = false;
+      if (action === "new-group") {
+        await openCreateGroupModal(state);
+      } else if (action === "artifacts") {
+        await openArtifactsForActiveGroup();
+      } else if (action === "quota-settings") {
+        mobileTab = "me";
+        mobileQuickMenuOpen = false;
+        mobileGroupToolsOpen = false;
+        mobileGroupListOpen = true;
+        render();
+      }
+    });
   });
 
   const topToastEl = document.querySelector("#wx-top-toast");
@@ -14636,6 +14674,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     await setModal({ kind: "none" });
   });
 
+  // Wasis v2.8: the group-modal sheet header "Batal" button (mobile) closes
+  // the modal the same way as the footer cancel button.
+  document.querySelector("#modal-cancel-top-btn")?.addEventListener("click", async () => {
+    if (modal.kind === "group" && modal.saving) return;
+    await setModal({ kind: "none" });
+  });
+
   document.querySelector("#modal-confirm-btn")?.addEventListener("click", async () => {
     const currentModal = modal;
     if (currentModal.kind === "add" || currentModal.kind === "rename") {
@@ -14918,31 +14963,43 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   };
 
-  const openPromptTemplatesModal = async () => {
-    if (modal.kind !== "none") return;
-    await setModal({
-      kind: "prompt-templates",
-      editingId: null,
-      shortcutDraft: "",
-      titleDraft: "",
-      contentDraft: "",
-    });
-  };
-
   document.querySelector("#open-dashboard-btn")?.addEventListener("click", () => {
+    void openDashboardModal();
+  });
+  // Wasis v2.8: Saya tab — quota card header opens the same dashboard, and
+  // the three prototype menu rows reuse existing functions.
+  document.querySelector("#mobile-quota-card-btn")?.addEventListener("click", () => {
+    void openDashboardModal();
+  });
+  document.querySelector("#me-artifacts-btn")?.addEventListener("click", () => {
+    void openArtifactsForActiveGroup();
+  });
+  document.querySelector("#me-relay-rules-btn")?.addEventListener("click", async () => {
+    const activeGroup = state.activeGroupId
+      ? state.groupChats.find((g) => g.id === state.activeGroupId)
+      : undefined;
+    if (activeGroup) {
+      await openEditGroupModal(activeGroup);
+    } else {
+      showHeaderActionToast(t("Belum ada grup"));
+    }
+  });
+  document.querySelector("#me-provider-conn-btn")?.addEventListener("click", () => {
     void openDashboardModal();
   });
   document.querySelector("#open-custom-provider-btn")?.addEventListener("click", () => {
     void openCustomProviderModal();
   });
-  document.querySelector("#open-prompt-templates-btn")?.addEventListener("click", () => {
-    void openPromptTemplatesModal();
-  });
-  document.querySelector("#direct-template-btn")?.addEventListener("click", () => {
-    void openPromptTemplatesModal();
-  });
+  // Wasis v2.8: the lightning button (mobile only) opens the relay-target
+  // picker popover.
   document.querySelector("#group-template-btn")?.addEventListener("click", () => {
-    void openPromptTemplatesModal();
+    mobileGroupTargetPopoverOpen = !mobileGroupTargetPopoverOpen;
+    rerenderPreservingScroll();
+  });
+
+  document.querySelector("#wx-mob-target-popover-close")?.addEventListener("click", () => {
+    mobileGroupTargetPopoverOpen = false;
+    rerenderPreservingScroll();
   });
 
   document.querySelectorAll<HTMLElement>("[data-delete-custom-provider]").forEach((btn) => {
@@ -15021,93 +15078,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         cur.shortNameDraft = "";
         cur.entryUrlDraft = "";
         cur.allowedHostsDraft = "";
-      }
-    } catch (err) {
-      if (modal === cur) cur.error = String(err);
-    } finally {
-      if (modal === cur) {
-        cur.saving = false;
-        render();
-      }
-    }
-  });
-
-  document.querySelector<HTMLInputElement>("#tpl-shortcut-input")?.addEventListener("input", (ev) => {
-    if (modal.kind === "prompt-templates") modal.shortcutDraft = (ev.currentTarget as HTMLInputElement).value;
-  });
-  document.querySelector<HTMLInputElement>("#tpl-title-input")?.addEventListener("input", (ev) => {
-    if (modal.kind === "prompt-templates") modal.titleDraft = (ev.currentTarget as HTMLInputElement).value;
-  });
-  document.querySelector<HTMLTextAreaElement>("#tpl-content-input")?.addEventListener("input", (ev) => {
-    if (modal.kind === "prompt-templates") modal.contentDraft = (ev.currentTarget as HTMLTextAreaElement).value;
-  });
-  document.querySelector("#tpl-cancel-edit-btn")?.addEventListener("click", () => {
-    if (modal.kind !== "prompt-templates" || modal.saving) return;
-    modal.editingId = null;
-    modal.shortcutDraft = "";
-    modal.titleDraft = "";
-    modal.contentDraft = "";
-    modal.error = undefined;
-    render();
-  });
-  document.querySelectorAll<HTMLButtonElement>("[data-edit-tpl-id]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (modal.kind !== "prompt-templates" || modal.saving) return;
-      const tpl = (state.promptTemplates ?? []).find((t) => t.id === btn.dataset.editTplId);
-      if (!tpl) return;
-      modal.editingId = tpl.id;
-      modal.shortcutDraft = tpl.shortcut;
-      modal.titleDraft = tpl.title;
-      modal.contentDraft = tpl.content;
-      modal.error = undefined;
-      render();
-    });
-  });
-  document.querySelectorAll<HTMLButtonElement>("[data-delete-tpl-id]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const cur = modal;
-      if (cur.kind !== "prompt-templates" || cur.saving) return;
-      const id = btn.dataset.deleteTplId;
-      if (!id) return;
-      cur.saving = true;
-      cur.error = undefined;
-      render();
-      try {
-        snapshot = await invoke<ManagerSnapshot>("delete_prompt_template", { id });
-        if (cur.editingId === id) {
-          cur.editingId = null;
-          cur.shortcutDraft = "";
-          cur.titleDraft = "";
-          cur.contentDraft = "";
-        }
-      } catch (err) {
-        if (modal === cur) cur.error = String(err);
-      } finally {
-        if (modal === cur) {
-          cur.saving = false;
-          render();
-        }
-      }
-    });
-  });
-  document.querySelector("#tpl-save-btn")?.addEventListener("click", async () => {
-    const cur = modal;
-    if (cur.kind !== "prompt-templates" || cur.saving) return;
-    cur.saving = true;
-    cur.error = undefined;
-    render();
-    try {
-      snapshot = await invoke<ManagerSnapshot>("save_prompt_template", {
-        id: cur.editingId,
-        shortcut: cur.shortcutDraft.trim(),
-        title: cur.titleDraft.trim(),
-        content: cur.contentDraft.trim(),
-      });
-      if (modal === cur) {
-        cur.editingId = null;
-        cur.shortcutDraft = "";
-        cur.titleDraft = "";
-        cur.contentDraft = "";
       }
     } catch (err) {
       if (modal === cur) cur.error = String(err);
@@ -15221,6 +15191,18 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       }
     });
   });
+
+  // Wasis v2.8: one-shot Artefak sheet open after navigating to a group room
+  // from the Beranda ⋮ menu or the Saya tab. Only consume the flag once the
+  // room (and its artifact menu) is actually in the DOM; otherwise it
+  // survives until the snapshot-driven render that shows the room.
+  if (openArtifactMenuAfterRender) {
+    const artifactMenu = document.querySelector(".wx-artifact-menu");
+    if (artifactMenu) {
+      openArtifactMenuAfterRender = false;
+      artifactMenu.classList.add("open");
+    }
+  }
 }
 
 function groupModalVisualSignature(s: ManagerSnapshot): string {
@@ -15495,6 +15477,15 @@ async function bootstrap(): Promise<void> {
         ev.preventDefault();
         await setModal({ kind: "none" });
       }
+      return;
+    }
+    // Wasis v2.8: Escape closes the lightning target-picker popover (and the
+    // Beranda "⋮" menu) before any other shortcut handling.
+    if (ev.key === "Escape" && (mobileGroupTargetPopoverOpen || mobileHomeMenuOpen)) {
+      ev.preventDefault();
+      mobileGroupTargetPopoverOpen = false;
+      mobileHomeMenuOpen = false;
+      rerenderPreservingScroll();
       return;
     }
     const target = ev.target as HTMLElement | null;

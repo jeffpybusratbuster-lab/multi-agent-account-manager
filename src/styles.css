@@ -12,9 +12,9 @@
   --text-main: #111827;
   --text-sub: #64748b;
   --text-muted: #94a3b8;
-  --primary: #0064e0;
-  --primary-hover: #0054bd;
-  --primary-soft: rgba(0, 100, 224, 0.11);
+  --primary: #1677ff;
+  --primary-hover: #0b5bd3;
+  --primary-soft: rgba(22, 119, 255, 0.11);
   --online: #10b981;
   --danger: #ef4444;
   --danger-hover: #dc2626;
@@ -179,8 +179,8 @@ body,
 }
 
 .rail-btn.active .rail-logo-box {
-  border-color: rgba(0, 100, 224, 0.28);
-  box-shadow: 0 3px 9px rgba(0, 100, 224, 0.13);
+  border-color: rgba(22, 119, 255, 0.28);
+  box-shadow: 0 3px 9px rgba(22, 119, 255, 0.13);
 }
 
 .rail-btn.disabled .rail-logo-box {
@@ -394,7 +394,7 @@ body,
   background: var(--primary);
   border-color: var(--primary);
   color: #ffffff;
-  box-shadow: 0 2px 5px rgba(0, 100, 224, 0.18);
+  box-shadow: 0 2px 5px rgba(22, 119, 255, 0.18);
 }
 
 .icon-btn.primary:hover {
@@ -494,7 +494,7 @@ body,
 .account-row.active {
   background: linear-gradient(180deg, #f3f8ff 0%, #edf4ff 100%);
   border-color: #8fbfff;
-  box-shadow: 0 3px 10px rgba(0, 100, 224, 0.08);
+  box-shadow: 0 3px 10px rgba(22, 119, 255, 0.08);
 }
 
 .account-row.alert-extra {
@@ -594,7 +594,7 @@ body,
 
 .avatar.muse {
   background: #e6f0ff;
-  color: #0064e0;
+  color: #1677ff;
 }
 
 .avatar.hark {
@@ -621,7 +621,7 @@ body,
   position: absolute;
   inset: -2px;
   border-radius: 10px;
-  border: 2px solid rgba(0, 100, 224, 0.15);
+  border: 2px solid rgba(22, 119, 255, 0.15);
   border-top-color: var(--primary);
   animation: maam-spin 0.75s linear infinite;
   pointer-events: none;
@@ -758,7 +758,7 @@ body,
 
 .account-row.active .shortcut-pill {
   background: #e0edff;
-  color: #0064e0;
+  color: #1677ff;
   border-color: #bcd9ff;
 }
 
@@ -807,7 +807,7 @@ body,
   white-space: nowrap;
   background: var(--primary-soft);
   color: var(--primary);
-  border: 1px solid rgba(0, 100, 224, 0.24);
+  border: 1px solid rgba(22, 119, 255, 0.24);
 }
 
 .quota-warning-badge.extra {
@@ -1439,7 +1439,7 @@ body,
   background: var(--primary);
   border-color: var(--primary);
   color: #ffffff;
-  box-shadow: 0 2px 5px rgba(0, 100, 224, 0.18);
+  box-shadow: 0 2px 5px rgba(22, 119, 255, 0.18);
 }
 
 .btn.primary:hover {
@@ -1496,9 +1496,9 @@ body,
   position: absolute;
   inset: 0;
   border-radius: 21px;
-  border: 2.5px solid rgba(0, 100, 224, 0.13);
+  border: 2.5px solid rgba(22, 119, 255, 0.13);
   border-top-color: var(--primary);
-  border-right-color: rgba(0, 100, 224, 0.5);
+  border-right-color: rgba(22, 119, 255, 0.5);
   animation: maam-spin 0.85s cubic-bezier(0.45, 0.15, 0.55, 0.85) infinite;
 }
 
@@ -1544,7 +1544,7 @@ body,
   width: 184px;
   height: 4px;
   border-radius: 999px;
-  background: rgba(0, 100, 224, 0.11);
+  background: rgba(22, 119, 255, 0.11);
   overflow: hidden;
   margin-top: 2px;
 }
@@ -1876,13 +1876,13 @@ body,
 
 .rail-util-btn.has-update {
   color: var(--primary);
-  background: rgba(0, 100, 224, 0.1);
-  border-color: rgba(0, 100, 224, 0.24);
+  background: rgba(22, 119, 255, 0.1);
+  border-color: rgba(22, 119, 255, 0.24);
 }
 
 .rail-util-btn.has-update:hover {
-  background: rgba(0, 100, 224, 0.16);
-  border-color: rgba(0, 100, 224, 0.36);
+  background: rgba(22, 119, 255, 0.16);
+  border-color: rgba(22, 119, 255, 0.36);
 }
 
 .rail-util-btn.has-update .rail-util-label {
@@ -1901,7 +1901,7 @@ body,
 
 .update-trigger-btn.has-update {
   color: var(--primary);
-  border-color: rgba(0, 100, 224, 0.3);
+  border-color: rgba(22, 119, 255, 0.3);
   background: #eff6ff;
 }
 
@@ -2026,7 +2026,7 @@ body,
   width: 100%;
   height: 6px;
   border-radius: 999px;
-  background: rgba(0, 100, 224, 0.12);
+  background: rgba(22, 119, 255, 0.12);
   overflow: hidden;
   position: relative;
 }
@@ -2188,7 +2188,7 @@ body,
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--accent, #2563eb);
+  color: var(--accent, #1677ff);
   font-size: 10.5px;
   line-height: 1.2;
   cursor: pointer;
@@ -2550,7 +2550,7 @@ body,
   --text-sub: #94a3b8;
   --text-muted: #64748b;
   --primary: #3b82f6;
-  --primary-hover: #2563eb;
+  --primary-hover: #0b5bd3;
   --primary-soft: rgba(59, 130, 246, 0.22);
   --online: #10b981;
   --danger: #f87171;
@@ -3655,9 +3655,9 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #2563eb, #0284c7);
+  background: linear-gradient(135deg, #1677ff, #0b5bd3);
   color: #ffffff;
-  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.22);
+  box-shadow: 0 2px 6px rgba(22, 119, 255, 0.22);
 }
 
 .chat-time-divider {
@@ -3770,7 +3770,7 @@ body,
   color: #ffffff;
   border-top-right-radius: 4px;
   border-bottom-right-radius: 15px;
-  box-shadow: 0 2px 8px rgba(0, 100, 224, 0.16);
+  box-shadow: 0 2px 8px rgba(22, 119, 255, 0.16);
 }
 
 .group-bubble.assistant {
@@ -4199,7 +4199,7 @@ body,
 
 .group-target-chip.active {
   background: var(--primary-soft);
-  border-color: rgba(0, 100, 224, 0.36);
+  border-color: rgba(22, 119, 255, 0.36);
   color: var(--primary);
   font-weight: 600;
 }
@@ -4559,7 +4559,7 @@ body,
 
 .group-pin-icon-btn:hover {
   color: var(--primary);
-  border-color: rgba(0, 100, 224, 0.35);
+  border-color: rgba(22, 119, 255, 0.35);
   background: var(--primary-soft);
 }
 
@@ -4787,7 +4787,7 @@ body,
 
 .mini-btn.primary-text {
   color: var(--primary);
-  border-color: rgba(0, 100, 224, 0.32);
+  border-color: rgba(22, 119, 255, 0.32);
 }
 
 .mini-btn.danger-text {
@@ -4882,7 +4882,7 @@ body,
 }
 
 .avatar.ext-api {
-  background: linear-gradient(135deg, #2563eb, #0284c7);
+  background: linear-gradient(135deg, #1677ff, #0b5bd3);
   color: #ffffff;
 }
 
@@ -4939,7 +4939,7 @@ body,
 .workflow-mode-btn.active,
 .workflow-hop-btn.active {
   background: var(--primary-soft);
-  border-color: rgba(0, 100, 224, 0.35);
+  border-color: rgba(22, 119, 255, 0.35);
   color: var(--primary);
   font-weight: 650;
 }
@@ -5196,13 +5196,13 @@ body,
 
 .target-category-badge:hover {
   background: var(--primary-soft);
-  border-color: rgba(0, 100, 224, 0.35);
+  border-color: rgba(22, 119, 255, 0.35);
 }
 
 .target-category-badge.active {
   background: var(--primary-soft);
   border-color: var(--primary);
-  box-shadow: 0 0 0 1px rgba(0, 100, 224, 0.2);
+  box-shadow: 0 0 0 1px rgba(22, 119, 255, 0.2);
 }
 
 .target-category-items {
@@ -5243,7 +5243,7 @@ body,
 }
 
 .cat-ext-icon.ext-api {
-  background: #2563eb;
+  background: #1677ff;
 }
 
 .cat-ext-icon.ext-cli {
@@ -5498,8 +5498,8 @@ body,
   flex-shrink: 0;
   padding: 1px 6px;
   border-radius: 5px;
-  background: rgba(37, 99, 235, 0.12);
-  color: #2563eb;
+  background: rgba(22, 119, 255, 0.12);
+  color: #1677ff;
   font-size: 11px;
   font-weight: 600;
 }
@@ -5916,7 +5916,7 @@ body,
 }
 
 #cue-toggle-role-form-btn {
-  border-color: rgba(0, 100, 224, 0.28);
+  border-color: rgba(22, 119, 255, 0.28);
   background: var(--primary-soft);
   color: var(--primary);
 }
@@ -7287,7 +7287,7 @@ body,
 
 .wx-brand-tag.web {
   background: rgba(59, 130, 246, 0.1);
-  color: #2563eb;
+  color: #1677ff;
 }
 
 :root[data-theme="dark"] .desktop-shell.wx-desktop .wx-brand-tag.web,
@@ -9106,7 +9106,7 @@ body,
   --wx-mob-text: #e6e6e6;
   --wx-mob-sub: #8e8e93;
   --wx-mob-muted: #636366;
-  --wx-mob-accent: #25d366;
+  --wx-mob-accent: #1677ff;
   --wx-mob-bubble-user: #2b7a4b;
   --wx-mob-bubble-user-text: #e9f9ef;
   --wx-mob-bubble-ai: #262626;
@@ -9833,73 +9833,8 @@ body.wx-col-resizing * {
   color: var(--wx-text-muted);
 }
 
-.slash-menu {
-  z-index: 25;
-}
-
 .custom-site-presets {
   flex-wrap: wrap;
-}
-
-.tpl-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 210px;
-  overflow-y: auto;
-  margin-bottom: 10px;
-}
-
-.tpl-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--wx-border);
-  border-radius: 8px;
-  background: var(--wx-card-bg);
-}
-
-.tpl-item-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.tpl-item-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tpl-shortcut {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: rgba(37, 211, 102, 0.14);
-  color: #25d366;
-  font-weight: 600;
-}
-
-.tpl-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--wx-text);
-}
-
-.tpl-preview {
-  font-size: 11.5px;
-  color: var(--wx-text-sub);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  margin-top: 2px;
-}
-
-.tpl-item-ops {
-  display: flex;
-  gap: 4px;
-  flex-shrink: 0;
 }
 
 .dashboard-modal-card {
@@ -10585,7 +10520,7 @@ body.wx-col-resizing * {
 /* Blue accent variables (light + dark, desktop + mobile). */
 .desktop-shell.wx-desktop {
   --wx-accent: #1677ff;
-  --wx-accent-hover: #0e63d8;
+  --wx-accent-hover: #0b5bd3;
   --wx-rail-active: #1677ff;
   --wx-bubble-user: #e6f4ff;
 }
@@ -10654,7 +10589,7 @@ body.wx-col-resizing * {
 }
 
 #group-artifacts-btn:hover {
-  background: #0e63d8;
+  background: #0b5bd3;
 }
 
 .wx-artifact-item:hover {
@@ -10665,7 +10600,9 @@ body.wx-col-resizing * {
   color: #0b5bd3;
 }
 
-/* Chat background: cool light blue-grey, never WA warm cream. Outgoing bubble: light blue. */
+/* Chat background (desktop): cool light blue-grey. The mobile group room
+   uses the warm cream doodle instead — see the Wasis v2.8 block at the end
+   of this file. Outgoing bubble: light blue. */
 :root:not([data-theme="dark"]) .group-messages {
   background: #f7f9fc;
 }
@@ -10691,7 +10628,7 @@ body.wx-col-resizing * {
 }
 
 .musk-fab:hover {
-  background: #0e63d8;
+  background: #0b5bd3;
 }
 
 /* --- Chat room: sender name + relay badge inside the bubble --- */
@@ -10973,4 +10910,874 @@ body.wx-col-resizing * {
 
 :root:not([data-theme="dark"]) .wx-mobile .group-msg.assistant .group-bubble {
   border-color: #e5e9f0;
+}
+
+/* ===== Wasis v2.8 — full mobile redesign (prototype
+   design/wasis-prototype-antarmuka-v28.html) =====
+   Blue family: primary #1677FF, hover #0B5BD3, light tint #E3EEFF/#E6F0FF.
+   Mobile only: every rule below is scoped under .wx-mobile / .mobile-shell
+   (or :root:not([data-theme="dark"]) + .wx-mobile), so the desktop rail,
+   middle column and stage are untouched. */
+
+/* --- Beranda: blue title + "⋮" dropdown menu --- */
+.wx-mobile .wx-mob-home-header .mobile-im-title {
+  color: #1677ff;
+}
+
+.mobile-home-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: transparent;
+}
+
+.mobile-home-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 12px;
+  width: 208px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--list-bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 45;
+  animation: maam-fade-in 0.14s ease;
+}
+
+.mobile-home-menu-item {
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mobile-home-menu-item:active {
+  background: var(--card-hover);
+}
+
+/* --- Beranda: search pill h-10 (40px) --- */
+.wx-mobile .wx-mob-search-bar {
+  height: 40px;
+}
+
+/* --- Beranda: filter chips (prototype) — active = light blue tint + dark
+   blue text; inactive = #F0F2F5 + muted text; alert dot stays amber. --- */
+.wx-mobile .wx-chat-filter-bar.is-mobile .wx-chat-filter-pill {
+  background: #f0f2f5;
+  color: #54656f;
+}
+
+.wx-mobile .wx-chat-filter-bar.is-mobile .wx-chat-filter-pill.active {
+  background: #e3eeff;
+  color: #0b5bd3;
+}
+
+/* --- Beranda: bottom nav h-16 (64px) + capsule active indicator --- */
+.wx-mobile .mobile-bottom-nav {
+  min-height: 64px;
+}
+
+:root:not([data-theme="dark"]) .wx-mobile .mobile-nav-item.active {
+  color: #111b21;
+}
+
+:root:not([data-theme="dark"]) .wx-mobile .mobile-nav-item.active .mobile-nav-icon {
+  background: #e3eeff;
+  color: #0b5bd3;
+}
+
+/* --- Kontak: header + "+ Tambah" pill --- */
+.wx-mob-contacts-title-block {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wx-mobile .wx-mob-contacts-header .mobile-im-title {
+  font-size: 20px;
+}
+
+.wx-mob-contacts-sub {
+  font-size: 12px;
+  color: var(--text-sub);
+  margin-top: 1px;
+}
+
+.wx-mob-add-btn {
+  border: none;
+  background: #e3eeff;
+  color: #0b5bd3;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+:root[data-theme="dark"] .wx-mob-add-btn {
+  background: rgba(22, 119, 255, 0.18);
+  color: #6ea8ff;
+}
+
+/* --- Kontak: "Grup Estafet Baru" row --- */
+.wx-mob-new-group-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 10px 16px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wx-mob-new-group-row:active {
+  background: var(--wx-mob-hover);
+}
+
+.wx-mob-new-group-icon {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 50%;
+  background: #1677ff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wx-mob-new-group-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.wx-mob-new-group-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.wx-mob-new-group-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--wx-mob-text);
+}
+
+.wx-mob-new-group-sub {
+  font-size: 12.5px;
+  color: var(--wx-mob-sub);
+}
+
+/* --- Kontak: "Daftar Agen Terdaftar" section label --- */
+.wx-mob-contacts-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #667781;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 12px 16px 4px;
+}
+
+:root[data-theme="dark"] .wx-mob-contacts-label {
+  color: var(--wx-mob-sub);
+}
+
+/* --- Kontak: provider pill (right side of the account row) + 40px avatar --- */
+.wx-mob-provider-pill {
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f0f2f5;
+  color: #54656f;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+:root[data-theme="dark"] .wx-mob-provider-pill {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--wx-mob-sub);
+}
+
+.wx-mobile .account-row .avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-size: 14px;
+}
+
+/* --- Saya: profile avatar (blue "W") + status pill --- */
+.wx-mobile .me-profile-avatar {
+  width: 56px;
+  height: 56px;
+  min-width: 56px;
+  border-radius: 50%;
+  background: #1677ff;
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.me-profile-status {
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e3eeff;
+  color: #0b5bd3;
+  font-size: 11px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+:root[data-theme="dark"] .me-profile-status {
+  background: rgba(22, 119, 255, 0.18);
+  color: #6ea8ff;
+}
+
+/* --- Saya: quota summary card (one live row per account) --- */
+.wx-mob-quota-card {
+  margin: 16px 16px 0;
+  background: #f7f8fa;
+  border: 1px solid #e9edef;
+  border-radius: 16px;
+  padding: 14px;
+}
+
+:root[data-theme="dark"] .wx-mob-quota-card {
+  background: var(--wx-mob-surface);
+  border-color: var(--wx-mob-divider);
+}
+
+.wx-mob-quota-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  margin-bottom: 10px;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.wx-mob-quota-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wx-mob-text);
+}
+
+.wx-mob-quota-card-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: #1677ff;
+}
+
+.wx-mob-quota-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wx-mob-quota-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+}
+
+.wx-mob-quota-name {
+  color: var(--wx-mob-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wx-mob-quota-pct {
+  font-weight: 500;
+  color: #1677ff;
+  flex-shrink: 0;
+}
+
+.wx-mob-quota-pct.low {
+  color: #d97706;
+}
+
+.wx-mob-quota-pct.critical {
+  color: #ef4444;
+}
+
+.wx-mob-quota-track {
+  height: 6px;
+  background: #e5e7eb;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+:root[data-theme="dark"] .wx-mob-quota-track {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.wx-mob-quota-fill {
+  height: 100%;
+  background: #1677ff;
+  border-radius: 999px;
+}
+
+.wx-mob-quota-fill.low {
+  background: #f59e0b;
+}
+
+.wx-mob-quota-fill.critical {
+  background: #ef4444;
+}
+
+/* --- Saya: prototype menu rows (no icon, 14.5px label) --- */
+.wx-mobile .me-cell-plain .me-cell-label {
+  font-size: 14.5px;
+}
+
+.me-cell-val-blue {
+  color: #1677ff;
+}
+
+/* --- Ruang obrolan: cream doodle background (light theme, mobile only).
+   Same SVG tile as the prototype (.wa-chat-bg, 120px, stroke #d4ccc0). --- */
+:root:not([data-theme="dark"]) .wx-mobile .group-chat-stage .group-messages {
+  background-color: #efeae2;
+  background-image: url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23d4ccc0' stroke-width='1.1' stroke-opacity='0.55'%3E%3Cpath d='M18 22h16v12H22l-4 4V22z'/%3E%3Ccircle cx='85' cy='28' r='7'/%3E%3Cpath d='M82 28h6M85 25v6'/%3E%3Crect x='20' y='75' width='14' height='18' rx='3'/%3E%3Cpath d='M76 80c3-5 11-5 14 0s-3 12-7 14c-4-2-10-9-7-14z'/%3E%3Cpath d='M52 50l6-6 6 6-6 6z'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 120px 120px;
+}
+
+:root:not([data-theme="dark"]) .wx-mobile .group-chat-stage .group-composer {
+  background: #efeae2;
+  border-top-color: transparent;
+}
+
+/* --- Ruang obrolan: time-divider pill (white/85) --- */
+:root:not([data-theme="dark"]) .wx-mobile .chat-time-divider span {
+  background: rgba(255, 255, 255, 0.85);
+  color: #54656f;
+  box-shadow: 0 1px 1.5px rgba(11, 20, 26, 0.08);
+}
+
+/* --- Ruang obrolan: bubbles with tails.
+   First bubble of a sender run: tail + radius 0 12px 12px 12px (assistant)
+   or 12px 0 12px 12px (user). Continuation: plain 12px radius, no tail. --- */
+.wx-mobile .group-msg.assistant .group-bubble.msg-first {
+  border-radius: 0 12px 12px 12px;
+}
+
+.wx-mobile .group-msg.assistant .group-bubble.msg-next {
+  border-radius: 12px;
+}
+
+.wx-mobile .group-msg.user .group-bubble.msg-first {
+  border-radius: 12px 0 12px 12px;
+}
+
+.wx-mobile .group-msg.user .group-bubble.msg-next {
+  border-radius: 12px;
+}
+
+:root:not([data-theme="dark"]) .wx-mobile .group-msg.assistant .group-bubble {
+  background: #ffffff;
+}
+
+:root:not([data-theme="dark"]) .wx-mobile .group-msg.user .group-bubble {
+  background: #e0f2fe;
+}
+
+:root:not([data-theme="dark"]) .wx-mobile .group-msg.assistant .group-bubble.msg-first::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -7px;
+  width: 0;
+  height: 0;
+  border-top: 8px solid #ffffff;
+  border-left: 8px solid transparent;
+}
+
+:root:not([data-theme="dark"]) .wx-mobile .group-msg.user .group-bubble.msg-first::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -7px;
+  width: 0;
+  height: 0;
+  border-top: 8px solid #e0f2fe;
+  border-right: 8px solid transparent;
+}
+
+:root[data-theme="dark"] .wx-mobile .group-msg.assistant .group-bubble.msg-first::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -7px;
+  width: 0;
+  height: 0;
+  border-top: 8px solid #262626;
+  border-left: 8px solid transparent;
+}
+
+:root[data-theme="dark"] .wx-mobile .group-msg.user .group-bubble.msg-first::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -7px;
+  width: 0;
+  height: 0;
+  border-top: 8px solid #1e4a7a;
+  border-right: 8px solid transparent;
+}
+
+/* --- Ruang obrolan: 28px circular sender avatar + continuation spacer --- */
+.wx-mobile .group-msg .avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 11px;
+}
+
+.wx-mobile .group-msg-avatar-spacer {
+  width: 28px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* --- Ruang obrolan: bubble head row — colored name left, "Muse • A2A #N"
+   meta right (plain text, no pill backgrounds). --- */
+.group-bubble-head-meta {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: #8696a0;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.group-bubble-head-meta .group-provider-tag,
+.group-bubble-head-meta .group-stage-pill {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.group-bubble-head-sep {
+  color: #8696a0;
+}
+
+/* --- Ruang obrolan: mobile header (frameless back chevron, group avatar,
+   title + subtitle, icon actions). --- */
+.wx-mobile .mobile-chat-back-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--wx-mob-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  font-size: inherit;
+}
+
+.wx-mobile .mobile-chat-back-btn:active {
+  background: var(--wx-mob-hover);
+}
+
+.wx-mobile .wx-mob-group-ident {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.wx-mob-group-avatar {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  border-radius: 50%;
+  background: #e6f0ff;
+  color: #0b5bd3;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.wx-mob-group-ident-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+}
+
+.wx-mobile .wx-mob-group-title {
+  font-size: 15.5px;
+}
+
+.wx-mobile .wx-mob-group-sub {
+  font-size: 12px;
+}
+
+.wx-mobile #group-artifacts-btn {
+  background: transparent;
+  color: var(--wx-mob-text);
+  border-color: transparent;
+}
+
+.wx-mobile #group-artifacts-btn:hover {
+  background: var(--wx-mob-hover);
+}
+
+.wx-mob-artifact-btn {
+  position: relative;
+}
+
+.wx-mob-artifact-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #1677ff;
+  border: 2px solid #ffffff;
+  pointer-events: none;
+}
+
+:root[data-theme="dark"] .wx-mob-artifact-dot {
+  border-color: #111111;
+}
+
+/* --- Ruang obrolan: typing bar under the message area --- */
+.wx-typing-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px;
+  background: #efeae2;
+  color: #1677ff;
+  font-size: 12px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+:root[data-theme="dark"] .wx-typing-bar {
+  background: #111111;
+}
+
+.wx-typing-dots {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 2px;
+}
+
+.wx-typing-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #1677ff;
+  animation: wx-typing-blink 1.4s infinite both;
+}
+
+.wx-typing-dot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.wx-typing-dot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes wx-typing-blink {
+  0%, 80%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
+}
+
+/* --- Ruang obrolan: composer — capsule min-h 46px, round send 46px --- */
+.mobile-shell .group-composer:not(.cue-direct-composer) .group-input-capsule {
+  min-height: 46px;
+}
+
+.mobile-shell #group-send-btn {
+  width: 46px;
+  height: 46px;
+  min-width: 46px;
+}
+
+/* --- Ruang obrolan: lightning target-picker popover --- */
+.wx-mob-target-popover {
+  background: #ffffff;
+  border: 1px solid #e9edef;
+  border-radius: 16px;
+  padding: 12px;
+  margin-bottom: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="dark"] .wx-mob-target-popover {
+  background: var(--wx-mob-surface);
+  border-color: var(--wx-mob-divider);
+}
+
+.wx-mob-target-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.wx-mob-target-popover-head > span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #667781;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+:root[data-theme="dark"] .wx-mob-target-popover-head > span {
+  color: var(--wx-mob-sub);
+}
+
+.wx-mob-target-popover .group-target-chips.grouped {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.wx-mob-target-popover .group-target-chip {
+  height: 28px;
+  font-size: 11.5px;
+  background: #f0f2f5;
+  border-color: transparent;
+  color: #111b21;
+}
+
+:root[data-theme="dark"] .wx-mob-target-popover .group-target-chip {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--wx-mob-text);
+}
+
+.wx-mob-target-popover .group-target-chip.active {
+  background: #e3eeff;
+  border-color: transparent;
+  color: #0b5bd3;
+}
+
+:root[data-theme="dark"] .wx-mob-target-popover .group-target-chip.active {
+  background: rgba(22, 119, 255, 0.18);
+  color: #6ea8ff;
+}
+
+/* --- Bottom sheets (mobile): drag handle + sheet head, hidden on desktop. --- */
+.musk-sheet-handle {
+  display: none;
+}
+
+.wx-artifact-sheet {
+  display: contents;
+}
+
+.wx-artifact-sheet-head {
+  display: none;
+}
+
+.wx-mobile .musk-sheet-handle {
+  display: block;
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: #d1d5db;
+  margin: 4px auto 8px;
+  flex-shrink: 0;
+}
+
+/* --- Artefak menu as a mobile bottom sheet --- */
+.wx-mobile .wx-artifact-menu.open {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: rgba(17, 27, 33, 0.4);
+  box-shadow: none;
+}
+
+.wx-mobile .wx-artifact-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: #ffffff;
+  border-radius: 24px 24px 0 0;
+  padding: 8px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  box-shadow: 0 -8px 32px rgba(15, 23, 42, 0.2);
+}
+
+:root[data-theme="dark"] .wx-mobile .wx-artifact-sheet {
+  background: var(--wx-mob-surface);
+}
+
+.wx-mobile .wx-artifact-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e9edef;
+  margin-bottom: 4px;
+}
+
+:root[data-theme="dark"] .wx-mobile .wx-artifact-sheet-head {
+  border-bottom-color: var(--wx-mob-divider);
+}
+
+.wx-artifact-sheet-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #111b21;
+}
+
+:root[data-theme="dark"] .wx-artifact-sheet-title {
+  color: var(--wx-mob-text);
+}
+
+.wx-artifact-sheet-sub {
+  font-size: 12px;
+  color: #667781;
+  margin-top: 2px;
+}
+
+:root[data-theme="dark"] .wx-artifact-sheet-sub {
+  color: var(--wx-mob-sub);
+}
+
+.wx-artifact-close-btn {
+  border: none;
+  background: #e3eeff;
+  color: #0b5bd3;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+:root[data-theme="dark"] .wx-artifact-close-btn {
+  background: rgba(22, 119, 255, 0.18);
+  color: #6ea8ff;
+}
+
+.wx-mobile .wx-artifact-item {
+  padding: 12px 4px;
+  font-size: 14px;
+}
+
+/* --- Grup baru modal as a mobile bottom sheet --- */
+.group-modal-sheet-head {
+  display: none;
+}
+
+.mobile-shell .group-modal-sheet-head {
+  display: block;
+}
+
+.mobile-shell .group-modal-sheet-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.group-modal-sheet-cancel {
+  border: none;
+  background: transparent;
+  color: var(--text-sub);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 2px;
+  flex-shrink: 0;
+}
+
+.mobile-shell .group-modal-title-main {
+  display: none;
+}
+
+.mobile-shell .group-modal-card .modal-input {
+  background: #f0f2f5;
+  border-color: transparent;
+  border-radius: 12px;
+  height: 44px;
+}
+
+.mobile-shell .group-modal-card .modal-footer #modal-cancel-btn {
+  display: none;
+}
+
+.mobile-shell .group-modal-card .modal-footer .btn.primary {
+  flex: 1;
+  height: 48px;
+  border-radius: 999px;
+  font-size: 14px;
+}
+
+/* Mode picker as cards in the mobile group sheet (all 3 modes kept). */
+.mobile-shell .group-modal-card .workflow-mode-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.mobile-shell .group-modal-card .workflow-mode-btn {
+  height: auto;
+  padding: 10px 6px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  text-align: center;
+  white-space: normal;
+}
+
+.mobile-shell .group-modal-card .workflow-mode-btn.active {
+  border-color: #1677ff;
+  background: #e3eeff;
+  color: #0b5bd3;
 }

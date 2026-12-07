@@ -18,7 +18,7 @@ use crate::storage::{
   AccountRecord, AccountsStoreFile, AppSettings, AuthState, ConflictItem, CueDirectChatRecord,
   CustomProviderRecord, DirectApprovalRequest, DirectChatTopic, ExternalAgentKind,
   ExternalAgentRecord, GroupChatRecord, GroupMediaAttachment, GroupMemberRole, GroupReplyStatus,
-  GroupSharedSkill, GroupWorkflowMode, PromptTemplate, ProxyPool, QuotaDetail, SubscriptionNode,
+  GroupSharedSkill, GroupWorkflowMode, ProxyPool, QuotaDetail, SubscriptionNode,
 };
 use serde::Serialize;
 #[cfg(desktop)]
@@ -4347,8 +4347,6 @@ pub struct ManagerSnapshot {
   pub protocol_capture_enabled: bool,
   #[serde(default)]
   pub custom_providers: Vec<CustomProviderRecord>,
-  #[serde(default)]
-  pub prompt_templates: Vec<PromptTemplate>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -5515,7 +5513,6 @@ impl SessionManager {
       official_relay_url: crate::sync_bundle::official_relay_url(),
       protocol_capture_enabled: locked.protocol_capture_enabled,
       custom_providers: locked.store.custom_providers.clone(),
-      prompt_templates: locked.store.prompt_templates.clone(),
     }
   }
 
@@ -13248,95 +13245,6 @@ impl SessionManager {
     Ok(snap)
   }
 
-  pub async fn save_prompt_template(
-    &self,
-    app: &AppHandle,
-    id: Option<&str>,
-    raw_shortcut: &str,
-    raw_title: &str,
-    raw_content: &str,
-  ) -> Result<ManagerSnapshot, String> {
-    let shortcut = raw_shortcut
-      .trim()
-      .trim_start_matches('/')
-      .chars()
-      .filter(|c| !c.is_whitespace())
-      .take(24)
-      .collect::<String>()
-      .to_ascii_lowercase();
-    let title = raw_title.trim().chars().take(40).collect::<String>();
-    let content = raw_content.trim().chars().take(4000).collect::<String>();
-    if shortcut.is_empty() {
-      return Err("快捷命令不能为空".to_string());
-    }
-    if title.is_empty() {
-      return Err("模板名称不能为空".to_string());
-    }
-    if content.is_empty() {
-      return Err("模板内容不能为空".to_string());
-    }
-    let clean_id = id.map(str::trim).filter(|s| !s.is_empty());
-    let snap = {
-      let mut locked = self.inner.lock().await;
-      if locked.store.prompt_templates.iter().any(|t| {
-        t.shortcut.eq_ignore_ascii_case(&shortcut) && clean_id.is_none_or(|cid| t.id != cid)
-      }) {
-        return Err(format!("快捷指令 /{shortcut} 已存在"));
-      }
-      if let Some(target_id) = clean_id {
-        if let Some(existing) = locked
-          .store
-          .prompt_templates
-          .iter_mut()
-          .find(|t| t.id == target_id)
-        {
-          existing.shortcut = shortcut;
-          existing.title = title;
-          existing.content = content;
-        } else {
-          locked.store.prompt_templates.push(PromptTemplate {
-            id: target_id.to_string(),
-            shortcut,
-            title,
-            content,
-          });
-        }
-      } else {
-        locked.store.prompt_templates.push(PromptTemplate {
-          id: format!("tpl-{}", Uuid::new_v4().simple()),
-          shortcut,
-          title,
-          content,
-        });
-      }
-      save_store_atomic(&locked.store_path, &locked.store)?;
-      self.mark_store_dirty();
-      Self::snapshot_from_locked(&locked)
-    };
-    self.emit_snapshot(app, &snap);
-    Ok(snap)
-  }
-
-  pub async fn delete_prompt_template(
-    &self,
-    app: &AppHandle,
-    id: &str,
-  ) -> Result<ManagerSnapshot, String> {
-    let clean_id = id.trim();
-    let snap = {
-      let mut locked = self.inner.lock().await;
-      let before = locked.store.prompt_templates.len();
-      locked.store.prompt_templates.retain(|t| t.id != clean_id);
-      if locked.store.prompt_templates.len() != before {
-        save_store_atomic(&locked.store_path, &locked.store)?;
-        self.mark_store_dirty();
-      }
-      Self::snapshot_from_locked(&locked)
-    };
-    self.emit_snapshot(app, &snap);
-    Ok(snap)
-  }
-
   pub async fn add_custom_provider(
     &self,
     app: &AppHandle,
@@ -14219,7 +14127,7 @@ impl SessionManager {
     include_proxy: bool,
     account_keys: Option<&[String]>,
   ) -> Result<(crate::sync_bundle::SyncBundlePayload, usize), String> {
-    let (accounts, group_chats, external_agents, cue_direct_chats, custom_providers, prompt_templates) = {
+    let (accounts, group_chats, external_agents, cue_direct_chats, custom_providers) = {
       let locked = self.inner.lock().await;
       if !locked.conflicts.is_empty() {
         return Err("存在 UUID 归属冲突，请先处理冲突后再导出".to_string());
@@ -14321,7 +14229,6 @@ impl SessionManager {
         locked.store.external_agents.clone(),
         cue_direct_chats,
         locked.store.custom_providers.clone(),
-        locked.store.prompt_templates.clone(),
       )
     };
 
@@ -14426,7 +14333,6 @@ impl SessionManager {
       external_agents,
       cue_direct_chats,
       custom_providers,
-      prompt_templates,
     };
     Ok((payload, cookie_account_count))
   }
@@ -14477,22 +14383,6 @@ impl SessionManager {
           }
         }
         crate::providers::sync_custom_providers(&locked.store.custom_providers);
-      }
-
-      for tpl in payload.prompt_templates {
-        if tpl.id.trim().is_empty()
-          || tpl.shortcut.trim().is_empty()
-          || tpl.title.trim().is_empty()
-          || tpl.content.trim().is_empty()
-        {
-          continue;
-        }
-        let exists = locked.store.prompt_templates.iter().any(|existing| {
-          existing.id == tpl.id || existing.shortcut.eq_ignore_ascii_case(&tpl.shortcut)
-        });
-        if !exists {
-          locked.store.prompt_templates.push(tpl);
-        }
       }
 
       for mut incoming in payload.accounts {
@@ -25374,7 +25264,6 @@ mod tests {
       cue_direct_chats: Vec::new(),
       proxy_pools: Vec::new(),
       custom_providers: Vec::new(),
-      prompt_templates: Vec::new(),
       settings: AppSettings::default(),
     };
     save_store_atomic(&store_path, &initial).unwrap();
@@ -25468,7 +25357,6 @@ mod tests {
       cue_direct_chats: Vec::new(),
       proxy_pools: Vec::new(),
       custom_providers: Vec::new(),
-      prompt_templates: Vec::new(),
       settings: AppSettings::default(),
     };
     save_store_atomic(&store_path, &initial).unwrap();
@@ -25706,7 +25594,6 @@ mod tests {
       cue_direct_chats: Vec::new(),
       proxy_pools: Vec::new(),
       custom_providers: Vec::new(),
-      prompt_templates: Vec::new(),
       settings: AppSettings::default(),
     };
     save_store_atomic(&store_path, &initial).unwrap();
@@ -25932,7 +25819,6 @@ mod tests {
       cue_direct_chats: Vec::new(),
       proxy_pools: Vec::new(),
       custom_providers: Vec::new(),
-      prompt_templates: Vec::new(),
       settings: AppSettings::default(),
     };
     save_store_atomic(&store_path, &initial).unwrap();
@@ -26485,7 +26371,6 @@ mod tests {
       cue_direct_chats: Vec::new(),
       proxy_pools: Vec::new(),
       custom_providers: Vec::new(),
-      prompt_templates: Vec::new(),
       settings: AppSettings::default(),
     };
     save_store_atomic(&store_path, &initial).unwrap();
@@ -26624,7 +26509,6 @@ mod tests {
       cue_direct_chats: Vec::new(),
       proxy_pools: Vec::new(),
       custom_providers: Vec::new(),
-      prompt_templates: Vec::new(),
       settings: AppSettings::default(),
     };
     save_store_atomic(&store_path, &initial).unwrap();

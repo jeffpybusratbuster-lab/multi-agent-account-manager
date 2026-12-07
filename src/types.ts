@@ -44,13 +44,6 @@ export interface DirectChatTopic {
   messages: GroupChatMessage[];
 }
 
-export interface PromptTemplate {
-  id: string;
-  shortcut: string;
-  title: string;
-  content: string;
-}
-
 export interface CustomProviderRecord {
   id: string;
   name: string;
@@ -370,7 +363,6 @@ export interface ManagerSnapshot {
   officialRelayUrl?: string | null;
   protocolCaptureEnabled?: boolean;
   customProviders?: CustomProviderRecord[];
-  promptTemplates?: PromptTemplate[];
 }
 
 export interface UpdateCheckResult {
