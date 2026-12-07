@@ -1035,4 +1035,5 @@ export const indonesian = {
   "account_session_expired": "Sesi berakhir",
   "camera_not_available": "Kamera belum tersedia",
   "menu_not_available": "Menu belum tersedia",
+  "press_again_to_exit": "Tekan sekali lagi untuk keluar",
 } as const;

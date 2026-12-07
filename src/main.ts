@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { escapeHtml, getLanguage, setLanguage, t, tHtml } from "./i18n";
 import "./styles.css";
 import type {
@@ -1045,6 +1046,9 @@ let mobileQuickMenuOpen = false;
 let mobileContactQuery = "";
 let mobileMessagesQuery = "";
 let mobileGroupToolsOpen = false;
+// Wasis v2.7: timestamp of the last system-back press while already on
+// Beranda, for the double-press-to-exit gesture.
+let lastHomeBackPressMs = 0;
 const MOBILE_COLLAPSED_GROUPS_KEY = "maam.mobile.collapsedGroups";
 const DESKTOP_COLLAPSED_GROUPS_KEY = "maam.desktop.collapsedGroups";
 const DESKTOP_PINNED_IDS_KEY = "maam.desktop.pinnedIds";
@@ -4268,6 +4272,91 @@ async function setModal(next: ModalMode): Promise<void> {
   } else if (next.kind === "remove" || next.kind === "delete-group") {
     document.querySelector<HTMLButtonElement>("#modal-confirm-btn")?.focus();
   }
+}
+
+// Wasis v2.7: whether the open modal may be dismissed by Escape or by the
+// Android system back button. Saving/busy modals stay put (same guards as
+// the Escape handler used to inline).
+function canCloseCurrentModal(): boolean {
+  if (modal.kind === "none") return false;
+  if (
+    (modal.kind === "add" && modal.saving) ||
+    (modal.kind === "rename" && modal.saving) ||
+    (modal.kind === "group" && modal.saving) ||
+    (modal.kind === "group-knowledge" && modal.saving) ||
+    (modal.kind === "external-agents" && modal.saving) ||
+    (modal.kind === "custom-provider" && modal.saving) ||
+    (modal.kind === "prompt-templates" && modal.saving) ||
+    (modal.kind === "settings" && modal.saving)
+  ) {
+    return false;
+  }
+  if (
+    modal.kind === "sync" &&
+    (modal.lanShareBusy ||
+      modal.lanPullBusy ||
+      modal.lanScanBusy ||
+      modal.webdavAutoSaving ||
+      modal.fileExportBusy ||
+      modal.fileImportBusy)
+  ) {
+    return false;
+  }
+  if (modal.kind === "update" && updateState.installing) return false;
+  return true;
+}
+
+// Wasis v2.7: Android system back button, via Tauri's official
+// onBackButtonPress (since Tauri 2.9.0). Registering the handler takes over
+// the default behavior — which closed the app from any screen — so every
+// press walks the app's own navigation stack instead:
+// (a) close an open modal/sheet/dialog (incl. the 1:1 direct chat stage,
+//     group info/settings, create-group and settings);
+// (b) from a group room, back to Beranda;
+// (c) from another tab (Kontak, Saya), back to the Pesan tab;
+// (d) on Beranda, press twice within ~2s to exit.
+async function handleMobileBackPress(): Promise<void> {
+  if (!snapshot || !isMobilePlatform(snapshot.platform)) return;
+  if (modal.kind !== "none") {
+    if (!canCloseCurrentModal()) return;
+    await setModal({ kind: "none" });
+    lastHomeBackPressMs = 0;
+    return;
+  }
+  if (mobileQuickMenuOpen) {
+    mobileQuickMenuOpen = false;
+    rerenderPreservingScroll();
+    return;
+  }
+  if (mobileGroupToolsOpen) {
+    mobileGroupToolsOpen = false;
+    rerenderPreservingScroll();
+    return;
+  }
+  const inGroupRoom =
+    viewMode === "groups" && !mobileGroupListOpen && Boolean(snapshot.activeGroupId);
+  if (inGroupRoom) {
+    mobileGroupListOpen = true;
+    mobileGroupToolsOpen = false;
+    lastHomeBackPressMs = 0;
+    render();
+    return;
+  }
+  if (mobileTab !== "messages") {
+    mobileTab = "messages";
+    mobileGroupListOpen = true;
+    lastHomeBackPressMs = 0;
+    render();
+    return;
+  }
+  const now = Date.now();
+  if (now - lastHomeBackPressMs < 2000) {
+    lastHomeBackPressMs = 0;
+    await exit(0);
+    return;
+  }
+  lastHomeBackPressMs = now;
+  showHeaderActionToast(t("press_again_to_exit"));
 }
 
 let navSwitchGen = 0;
@@ -15402,27 +15491,7 @@ async function bootstrap(): Promise<void> {
       }
     }
     if (modal.kind !== "none") {
-      if (
-        ev.key === "Escape" &&
-        !(modal.kind === "add" && modal.saving) &&
-        !(modal.kind === "rename" && modal.saving) &&
-        !(modal.kind === "group" && modal.saving) &&
-        !(modal.kind === "group-knowledge" && modal.saving) &&
-        !(modal.kind === "external-agents" && modal.saving) &&
-        !(modal.kind === "custom-provider" && modal.saving) &&
-        !(modal.kind === "prompt-templates" && modal.saving) &&
-        !(modal.kind === "settings" && modal.saving) &&
-        !(
-          modal.kind === "sync" &&
-          (modal.lanShareBusy ||
-            modal.lanPullBusy ||
-            modal.lanScanBusy ||
-            modal.webdavAutoSaving ||
-            modal.fileExportBusy ||
-            modal.fileImportBusy)
-        ) &&
-        !(modal.kind === "update" && updateState.installing)
-      ) {
+      if (ev.key === "Escape" && canCloseCurrentModal()) {
         ev.preventDefault();
         await setModal({ kind: "none" });
       }
@@ -15533,6 +15602,17 @@ async function bootstrap(): Promise<void> {
     });
   }
   render();
+  // Wasis v2.7: take over the Android system back button so it walks the
+  // app's own navigation stack instead of closing the app from any screen.
+  // Registration failure leaves the system default in place.
+  if (isMobilePlatform(snapshot.platform)) {
+    try {
+      await onBackButtonPress(() => {
+        void handleMobileBackPress();
+      });
+    } catch {
+    }
+  }
   syncDesktopLeftPaneWidthToBackend(true);
   scheduleDesktopLayoutSyncAfterZoom();
   let lastDesktopDrawerEligible = canShowDesktopDrawer();

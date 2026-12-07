@@ -5832,9 +5832,20 @@ impl SessionManager {
       }
     };
 
-    let had_startup_candidate = candidate.is_some();
+    // Wasis v2.7: on mobile the app always opens on Beranda (Messages tab).
+    // The last-committed account is NOT auto-opened at launch: restoring it
+    // would pop that account's chat (or its provider web session) on top of
+    // the home list, even when it was not the last chat the user opened.
+    // Login state, accounts and groups are untouched — only the foreground
+    // auto-open is skipped. Desktop keeps the restore.
+    let had_startup_candidate = candidate.is_some() && cfg!(desktop);
     if let Some(key) = candidate {
-      let _ = self.switch_account_internal(app, key, true).await;
+      if cfg!(desktop) {
+        let _ = self.switch_account_internal(app, key, true).await;
+      } else {
+        let snap = self.get_snapshot().await;
+        self.emit_snapshot(app, &snap);
+      }
     } else {
       let snap = self.get_snapshot().await;
       self.emit_snapshot(app, &snap);

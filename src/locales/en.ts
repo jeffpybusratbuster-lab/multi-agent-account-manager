@@ -1035,4 +1035,5 @@ export const english = {
   "account_session_expired": "Session expired",
   "camera_not_available": "Camera is not available yet",
   "menu_not_available": "Menu is not available yet",
+  "press_again_to_exit": "Press again to exit",
 } as const;
