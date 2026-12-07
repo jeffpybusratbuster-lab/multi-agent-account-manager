@@ -2276,13 +2276,6 @@ function groupModeBadgeHtml(group: GroupChatRecord): string {
   return `<span class="wx-brand-tag group wx-mode-badge">${escapeHtml(groupWorkflowModeLabel(group.workflowMode))} • ${group.members.length}</span>`;
 }
 
-function quotaRingClass(summary: SidebarQuotaSummary | null): string {
-  if (!summary) return "";
-  if (summary.tone === "low") return "quota-ring-low";
-  if (summary.tone === "limited") return "quota-ring-critical";
-  return "quota-ring-ok";
-}
-
 function buildChatPlatformFilterPills(state: ManagerSnapshot): ChatFilterPill[] {
   const pills: ChatFilterPill[] = [{ id: "all", label: t("全部"), hasUnread: false, hasAlert: false }];
   if (state.groupChats.length > 0) {
@@ -2501,14 +2494,14 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
       timeMs,
       html: `
         <div class="wx-chat-row ${active ? "active" : ""} ${switching ? "switching" : ""} ${pinned ? "pinned" : ""} ${presence.state === "limited" ? "is-limited" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}">
-          <div class="wx-chat-avatar ${isAlertSub ? "warn" : ""} ${quotaRingClass(sidebarQuota)}">
+          <div class="wx-chat-avatar ${isAlertSub ? "warn" : ""}">
             ${(() => {
               const av = resolveAccountAvatarUrl(acc);
               const displayName = sanitizeAccountDisplayName(state, acc);
               return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" />` : `<span>${escapeHtml(computeAvatarText(acc, displayName))}</span>`;
             })()}
             <span class="wx-micro-badge">${renderProviderLogo(prov, "wx-micro-logo")}</span>
-            ${unread > 0 ? renderUnreadBadgeHtml(unread) : renderPresencePip(presence)}
+            ${unread > 0 ? renderUnreadBadgeHtml(unread) : ""}
           </div>
           <div class="wx-chat-body">
             <div class="wx-chat-top">
@@ -6715,14 +6708,14 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       rank: lastMsg ? 0 : 2,
       html: `
         <div class="wx-chat-row wx-mob-chat-row ${active ? "active" : ""} ${switching ? "switching" : ""} ${presence.state === "limited" ? "is-limited" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}">
-          <div class="wx-chat-avatar ${isAlertSub ? "warn" : ""} ${quotaRingClass(sidebarQuota)}">
+          <div class="wx-chat-avatar ${isAlertSub ? "warn" : ""}">
             ${(() => {
               const av = resolveAccountAvatarUrl(acc);
               const displayName = sanitizeAccountDisplayName(state, acc);
               return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" draggable="false" />` : `<span>${escapeHtml(computeAvatarText(acc, displayName))}</span>`;
             })()}
             <span class="wx-micro-badge">${renderProviderLogo(prov, "wx-micro-logo")}</span>
-            ${unread > 0 ? renderUnreadBadgeHtml(unread) : renderPresencePip(presence)}
+            ${unread > 0 ? renderUnreadBadgeHtml(unread) : ""}
           </div>
           <div class="wx-chat-body">
             <div class="wx-chat-top">
@@ -9739,6 +9732,324 @@ function render(): void {
   }
 }
 
+// Wasis v2.9: swipe between the main mobile tabs (Pesan <-> Kontak <-> Saya),
+// WhatsApp-style: the page follows the finger 1:1 (translate3d) and snaps
+// to the next tab, or back, in ~0.2s. The bottom-nav capsule slides along
+// with the finger and stretches between the two icons.
+// Architecture note: render() swaps the content of a single
+// `.mobile-im-body` container, so during a swipe the from-tab DOM nodes are
+// moved into a temporary two-page track (no re-render); the tab is only
+// committed (mobileTab + normal render()) once the snap finishes.
+const MOBILE_TABS: MobileTab[] = ["messages", "contacts", "me"];
+const MOBILE_SWIPE_AXIS_LOCK_PX = 12;
+const MOBILE_SWIPE_COMMIT_FRACTION = 0.2;
+const MOBILE_SWIPE_SNAP_MS = 200;
+
+interface MobileSwipeSession {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  axis: "h" | "v" | null;
+  fromTab: MobileTab;
+  targetTab: MobileTab | null;
+  direction: -1 | 1;
+  width: number;
+  dx: number;
+  body: HTMLElement;
+  track: HTMLElement | null;
+  fromPage: HTMLElement | null;
+  targetPage: HTMLElement | null;
+  fromScroll: number;
+  targetScroll: number;
+  nav: HTMLElement | null;
+  ghost: HTMLElement | null;
+  fromIconLeft: number;
+  fromIconWidth: number;
+  targetIconLeft: number;
+  targetIconWidth: number;
+  animating: boolean;
+}
+
+let mobileSwipe: MobileSwipeSession | null = null;
+
+function renderMobileTabHtml(state: ManagerSnapshot, tab: MobileTab): string {
+  if (tab === "contacts") return renderMobileContactsTab(state);
+  if (tab === "me") return renderMobileMeTab(state);
+  return renderMobileMessagesTab(state);
+}
+
+function mobileSwipeTarget(from: MobileTab, direction: -1 | 1): MobileTab | null {
+  const idx = MOBILE_TABS.indexOf(from);
+  const next = idx + (direction === -1 ? 1 : -1);
+  if (next < 0 || next >= MOBILE_TABS.length) return null;
+  return MOBILE_TABS[next];
+}
+
+function startMobileSwipeTrack(session: MobileSwipeSession, state: ManagerSnapshot): void {
+  const target = session.targetTab;
+  if (!target) return;
+  const { body } = session;
+  const fromScrollEl = body.querySelector<HTMLElement>(".mobile-im-scroll");
+  session.fromScroll = fromScrollEl
+    ? fromScrollEl.scrollTop
+    : (scrollOffsets[`mobile:${session.fromTab}`] ?? 0);
+  session.targetScroll = scrollOffsets[`mobile:${target}`] ?? 0;
+
+  const track = document.createElement("div");
+  track.className = "mobile-swipe-track";
+  const fromPage = document.createElement("div");
+  fromPage.className = "mobile-swipe-page";
+  while (body.firstChild) fromPage.appendChild(body.firstChild);
+  const targetPage = document.createElement("div");
+  targetPage.className = "mobile-swipe-page";
+  targetPage.innerHTML = renderMobileTabHtml(state, target);
+  const targetScrollEl = targetPage.querySelector<HTMLElement>(".mobile-im-scroll");
+  if (targetScrollEl) targetScrollEl.scrollTop = session.targetScroll;
+  if (session.direction === -1) {
+    track.append(fromPage, targetPage);
+  } else {
+    track.append(targetPage, fromPage);
+  }
+  body.appendChild(track);
+  session.track = track;
+  session.fromPage = fromPage;
+  session.targetPage = targetPage;
+
+  // Ghost capsule on the bottom nav: slides + stretches between the two
+  // icons in step with the finger. The real active capsule is hidden while
+  // swiping (see .mobile-nav-swiping in styles.css).
+  const nav = document.querySelector<HTMLElement>(".mobile-bottom-nav");
+  session.nav = nav;
+  session.ghost = null;
+  if (nav) {
+    const fromIcon = nav.querySelector<HTMLElement>(
+      `[data-mobile-tab="${session.fromTab}"] .mobile-nav-icon`
+    );
+    const targetIcon = nav.querySelector<HTMLElement>(
+      `[data-mobile-tab="${target}"] .mobile-nav-icon`
+    );
+    if (fromIcon && targetIcon) {
+      const navRect = nav.getBoundingClientRect();
+      const fromRect = fromIcon.getBoundingClientRect();
+      const targetRect = targetIcon.getBoundingClientRect();
+      session.fromIconLeft = fromRect.left - navRect.left;
+      session.fromIconWidth = fromRect.width;
+      session.targetIconLeft = targetRect.left - navRect.left;
+      session.targetIconWidth = targetRect.width;
+      const ghost = document.createElement("div");
+      ghost.className = "mobile-nav-capsule-ghost";
+      ghost.style.top = `${fromRect.top - navRect.top}px`;
+      ghost.style.height = `${fromRect.height}px`;
+      ghost.style.width = `${fromRect.width}px`;
+      ghost.style.transform = `translate3d(${session.fromIconLeft}px, 0, 0)`;
+      nav.classList.add("mobile-nav-swiping");
+      nav.appendChild(ghost);
+      session.ghost = ghost;
+    }
+  }
+  applyMobileSwipeOffset(session, 0);
+}
+
+function applyMobileSwipeOffset(session: MobileSwipeSession, dx: number): void {
+  const track = session.track;
+  if (!track) return;
+  const w = session.width;
+  const clamped =
+    session.direction === -1 ? Math.max(-w, Math.min(0, dx)) : Math.max(0, Math.min(w, dx));
+  const base = session.direction === -1 ? 0 : -w;
+  session.dx = clamped;
+  track.style.transform = `translate3d(${base + clamped}px, 0, 0)`;
+  if (session.ghost) {
+    const progress = Math.min(1, Math.abs(clamped) / w);
+    const left = session.fromIconLeft + (session.targetIconLeft - session.fromIconLeft) * progress;
+    const width =
+      session.fromIconWidth + (session.targetIconWidth - session.fromIconWidth) * progress;
+    session.ghost.style.width = `${width}px`;
+    session.ghost.style.transform = `translate3d(${left}px, 0, 0)`;
+  }
+}
+
+// One-shot click suppressor: a horizontal drag must not open the row that
+// ends up under the finger when it lifts (preventDefault on touchmove alone
+// does not reliably kill the synthetic click once the gesture started as a
+// sub-12px move). Attached to the swipe body (capture phase) so taps on the
+// bottom nav, which sits outside the body, are never blocked.
+function suppressSwipeClick(body: HTMLElement): void {
+  const handler = (ev: Event) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+  };
+  body.addEventListener("click", handler, { capture: true, once: true });
+  window.setTimeout(() => body.removeEventListener("click", handler, { capture: true }), 500);
+}
+
+function endMobileSwipe(
+  session: MobileSwipeSession,
+  commit: boolean
+): void {
+  const track = session.track;
+  if (!track) {
+    mobileSwipe = null;
+    return;
+  }
+  session.animating = true;
+  const w = session.width;
+  const finalX = commit
+    ? session.direction === -1
+      ? -w
+      : 0
+    : session.direction === -1
+      ? 0
+      : -w;
+  track.style.transition = `transform ${MOBILE_SWIPE_SNAP_MS}ms ease-out`;
+  track.style.transform = `translate3d(${finalX}px, 0, 0)`;
+  if (session.ghost) {
+    session.ghost.style.transition = `transform ${MOBILE_SWIPE_SNAP_MS}ms ease-out, width ${MOBILE_SWIPE_SNAP_MS}ms ease-out`;
+    if (commit) {
+      session.ghost.style.width = `${session.targetIconWidth}px`;
+      session.ghost.style.transform = `translate3d(${session.targetIconLeft}px, 0, 0)`;
+    } else {
+      session.ghost.style.width = `${session.fromIconWidth}px`;
+      session.ghost.style.transform = `translate3d(${session.fromIconLeft}px, 0, 0)`;
+    }
+  }
+  window.setTimeout(() => {
+    if (mobileSwipe !== session) return;
+    mobileSwipe = null;
+    // A backend-driven render may have replaced the DOM mid-swipe; then
+    // there is nothing left to commit or unwrap.
+    if (!track.isConnected) return;
+    if (commit && session.targetTab) {
+      const fromScrollEl = session.fromPage?.querySelector<HTMLElement>(".mobile-im-scroll");
+      const targetScrollEl = session.targetPage?.querySelector<HTMLElement>(".mobile-im-scroll");
+      scrollOffsets[`mobile:${session.fromTab}`] = fromScrollEl
+        ? fromScrollEl.scrollTop
+        : session.fromScroll;
+      scrollOffsets[`mobile:${session.targetTab}`] = targetScrollEl
+        ? targetScrollEl.scrollTop
+        : session.targetScroll;
+      // Clear the swipe DOM so render() cannot read a stale scroll position.
+      session.body.replaceChildren();
+      mobileTab = session.targetTab;
+      mobileQuickMenuOpen = false;
+      mobileHomeMenuOpen = false;
+      mobileGroupToolsOpen = false;
+      mobileGroupTargetPopoverOpen = false;
+      openArtifactMenuAfterRender = false;
+      mobileGroupListOpen = true;
+      render();
+      restoreScrollPosition();
+    } else {
+      // Snap back: unwrap the from-page children, drop the track + ghost.
+      const fromPage = session.fromPage;
+      const body = session.body;
+      if (fromPage) {
+        while (fromPage.firstChild) body.appendChild(fromPage.firstChild);
+      }
+      track.remove();
+      session.nav?.classList.remove("mobile-nav-swiping");
+      session.ghost?.remove();
+    }
+  }, MOBILE_SWIPE_SNAP_MS + 30);
+}
+
+function bindMobileTabSwipe(body: HTMLElement, state: ManagerSnapshot): void {
+  body.addEventListener(
+    "touchstart",
+    (ev) => {
+      if (mobileSwipe && !mobileSwipe.body.isConnected) mobileSwipe = null;
+      if (mobileSwipe || ev.touches.length !== 1) return;
+      const t = ev.touches[0];
+      mobileSwipe = {
+        pointerId: t.identifier,
+        startX: t.clientX,
+        startY: t.clientY,
+        axis: null,
+        fromTab: mobileTab,
+        targetTab: null,
+        direction: -1,
+        width: body.clientWidth || 1,
+        dx: 0,
+        body,
+        track: null,
+        fromPage: null,
+        targetPage: null,
+        fromScroll: 0,
+        targetScroll: 0,
+        nav: null,
+        ghost: null,
+        fromIconLeft: 0,
+        fromIconWidth: 0,
+        targetIconLeft: 0,
+        targetIconWidth: 0,
+        animating: false,
+      };
+    },
+    { passive: true }
+  );
+
+  body.addEventListener(
+    "touchmove",
+    (ev) => {
+      const session = mobileSwipe;
+      if (!session || session.animating) return;
+      if (!session.body.isConnected) {
+        mobileSwipe = null;
+        return;
+      }
+      const t = Array.from(ev.touches).find((x) => x.identifier === session.pointerId);
+      if (!t) return;
+      const dx = t.clientX - session.startX;
+      const dy = t.clientY - session.startY;
+      if (session.axis === null) {
+        // Strict axis lock inside the first 12px of finger movement: if the
+        // vertical delta is larger than the horizontal one, this is a scroll
+        // and the horizontal tab swipe stays dead until the finger lifts.
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < MOBILE_SWIPE_AXIS_LOCK_PX) return;
+        if (Math.abs(dy) > Math.abs(dx)) {
+          session.axis = "v";
+          return;
+        }
+        session.axis = "h";
+        session.direction = dx < 0 ? -1 : 1;
+        session.targetTab = mobileSwipeTarget(session.fromTab, session.direction);
+        // Edge tab (no neighbour in this direction): no swipe at all.
+        if (!session.targetTab) return;
+        session.width = session.body.clientWidth || 1;
+        startMobileSwipeTrack(session, state);
+        if (!session.track) {
+          session.axis = "v";
+          return;
+        }
+      }
+      if (session.axis === "v" || !session.track) return;
+      ev.preventDefault();
+      applyMobileSwipeOffset(session, dx);
+    },
+    { passive: false }
+  );
+
+  const finish = (ev: TouchEvent) => {
+    const session = mobileSwipe;
+    if (!session) return;
+    if (!session.body.isConnected) {
+      mobileSwipe = null;
+      return;
+    }
+    const t = Array.from(ev.changedTouches).find((x) => x.identifier === session.pointerId);
+    if (!t && ev.type !== "touchcancel") return;
+    if (session.axis !== "h" || !session.track || !session.targetTab) {
+      mobileSwipe = null;
+      return;
+    }
+    const commit = Math.abs(session.dx) >= session.width * MOBILE_SWIPE_COMMIT_FRACTION;
+    suppressSwipeClick(session.body);
+    endMobileSwipe(session, commit);
+  };
+  body.addEventListener("touchend", finish, { passive: true });
+  body.addEventListener("touchcancel", finish, { passive: true });
+}
+
 function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   // Wasis v2.8: "Semua Artefak" (Beranda ⋮ menu) and "Arsip Artefak" (Saya)
   // open the Artefak sheet of the active group; if no group is active yet,
@@ -9878,6 +10189,12 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       render();
     });
   });
+
+  // Wasis v2.9: swipe between main tabs on the Beranda content area. Only
+  // exists on the home branch (no bottom nav inside a group room), so the
+  // swipe is naturally scoped to Beranda.
+  const mobileBody = document.querySelector<HTMLElement>(".mobile-im-body");
+  if (mobileBody) bindMobileTabSwipe(mobileBody, state);
 
   document.querySelectorAll<HTMLElement>("[data-toggle-qq-group]").forEach((head) => {
     head.addEventListener("click", () => {

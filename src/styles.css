@@ -10812,14 +10812,18 @@ body.wx-col-resizing * {
   color: #8a8a8a;
 }
 
-/* Quota one-liner (single subtext line) in remaining-quota green. */
+/* Quota one-liner (single subtext line) in the same grey as a group-row subtext. */
 :root:not([data-theme="dark"]) .wx-chat-row .wx-chat-preview.quota-line {
-  color: #198754;
+  color: #667781;
   font-weight: 500;
 }
 
 :root[data-theme="dark"] .wx-chat-row .wx-chat-preview.quota-line {
-  color: #34d399;
+  color: #6b7280;
+}
+
+:root[data-theme="dark"] .wx-mobile .wx-chat-row .wx-chat-preview.quota-line {
+  color: #8e8e93;
 }
 
 /* Desktop separator: 1px #E9E9E9, starting after the avatar (16 + 52 + 12). */
@@ -10994,6 +10998,60 @@ body.wx-col-resizing * {
 :root:not([data-theme="dark"]) .wx-mobile .mobile-nav-item.active .mobile-nav-icon {
   background: #e3eeff;
   color: #0b5bd3;
+}
+
+/* --- Wasis v2.9: swipe between main tabs (Pesan / Kontak / Saya) --- */
+/* Scoped to the tab content area only: vertical scrolling stays native,
+   horizontal movement is delivered to JS for the tab swipe. */
+.mobile-im-body {
+  touch-action: pan-y;
+}
+
+.mobile-swipe-track {
+  display: flex;
+  width: 200%;
+  height: 100%;
+  flex: 0 0 auto;
+  will-change: transform;
+}
+
+.mobile-swipe-page {
+  position: relative;
+  flex: 0 0 50%;
+  width: 50%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.wx-mobile .mobile-bottom-nav {
+  position: relative;
+}
+
+/* Ghost capsule that slides + stretches between nav icons during a swipe. */
+.mobile-nav-capsule-ghost {
+  position: absolute;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: #e3eeff;
+  pointer-events: none;
+}
+
+:root[data-theme="dark"] .mobile-nav-capsule-ghost {
+  background: rgba(22, 119, 255, 0.12);
+}
+
+.mobile-bottom-nav.mobile-nav-swiping .mobile-nav-item {
+  position: relative;
+  z-index: 1;
+}
+
+.mobile-bottom-nav.mobile-nav-swiping .mobile-nav-item.active .mobile-nav-icon {
+  background: transparent;
 }
 
 /* --- Kontak: header + "+ Tambah" pill --- */
