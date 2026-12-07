@@ -9490,6 +9490,24 @@ body,
   background: var(--wx-mob-bg);
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  /* Wasis v2.11: lock horizontal movement inside a room. This list is a
+     vertical scroller (overflow-y: auto), so without an explicit lock its
+     overflow-x computes to auto: any over-wide child (a flex row that
+     cannot shrink below its min-content, a long unbroken word) gives the
+     whole list a horizontal scroll range, and a sideways finger drag then
+     slides every message sideways and smears the compositor (video
+     2026-12-07 22:14, room "Edit rat": names/avatars cut at the left
+     edge, doubled text). overflow-x: hidden removes that range, and
+     touch-action: pan-y stops the browser from starting a horizontal pan
+     on the list at all; the room only scrolls up-down. */
+  overflow-x: hidden;
+  touch-action: pan-y;
+}
+
+/* Wasis v2.11: let message rows shrink below their min-content width so a
+   row can never be wider than the list in the first place. */
+.wx-mobile .group-msg {
+  min-width: 0;
 }
 
 .wx-mobile .group-msg.user .group-bubble {
@@ -11025,6 +11043,45 @@ body.wx-col-resizing * {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* --- Wasis v2.11: room enter/exit, WhatsApp-style slide + fade, 220ms ---
+   Entering a room slides the stage in from the right; leaving slides the
+   Beranda list in from the left (the reverse of entering). 220ms only:
+   350-500ms would feel slow. Applied one-shot by render() via the
+   .mobile-room-enter / .mobile-room-exit shell classes (see
+   prevShowMobileGroupStage in main.ts), so later re-renders from new
+   messages never replay the animation. The 1:1 direct stage is a modal
+   and already fades in via .inline-modal.animate-in (0.14s). */
+@keyframes wasis-room-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wasis-room-exit {
+  from {
+    opacity: 0;
+    transform: translate3d(-28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mobile-shell.mobile-room-enter > .group-chat-stage {
+  animation: wasis-room-enter 220ms ease-out;
+}
+
+.mobile-shell.mobile-room-exit > .mobile-im-body,
+.mobile-shell.mobile-room-exit > .mobile-bottom-nav {
+  animation: wasis-room-exit 220ms ease-out;
 }
 
 .wx-mobile .mobile-bottom-nav {

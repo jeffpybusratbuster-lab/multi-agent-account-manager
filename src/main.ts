@@ -1032,6 +1032,11 @@ let busy = false;
 let deferredSelectRenderPending = false;
 let viewMode: "provider" | "groups" = "provider";
 let mobileGroupListOpen = false;
+// Wasis v2.11: previous render's room visibility, so render() can play the
+// room enter/exit transition exactly once on navigation (false -> true =
+// entering a room, true -> false = leaving it). Later re-renders from new
+// messages keep the same value, so the animation never replays.
+let prevShowMobileGroupStage = false;
 type MobileTab = "messages" | "contacts" | "me";
 let mobileTab: MobileTab = "messages";
 let mobileQuickMenuOpen = false;
@@ -9634,12 +9639,24 @@ function render(): void {
     isGroupsView &&
     !mobileGroupListOpen &&
     Boolean(snapshot.activeGroupId && snapshot.groupChats.some((g) => g.id === snapshot!.activeGroupId));
+  // Wasis v2.11: one-shot room navigation transition (slide + fade,
+  // 220ms, see styles.css). Entering: the stage slides in from the right;
+  // leaving: the Beranda list slides in from the left. Computed from the
+  // visibility flip, so every enter/exit path (group row, system back,
+  // header back arrow, notification, search jump) animates the same way
+  // with no per-path edits, and no back-button behaviour changes.
+  const roomNavAnim: "enter" | "exit" | null =
+    showMobileGroupStage && !prevShowMobileGroupStage
+      ? "enter"
+      : !showMobileGroupStage && prevShowMobileGroupStage
+        ? "exit"
+        : null;
 
   if (isMobile) {
     syncDesktopNoticeAutoDismiss(snapshot);
     if (showMobileGroupStage) {
       root.innerHTML = `
-        <div class="mobile-shell wx-mobile">
+        <div class="mobile-shell wx-mobile${roomNavAnim === "enter" ? " mobile-room-enter" : ""}">
           ${renderGroupRightStage(snapshot)}
           ${renderDesktopNoticeToast(snapshot)}
           ${renderHeaderActionToast()}
@@ -9655,7 +9672,7 @@ function render(): void {
             ? renderMobileMeTab(snapshot)
             : renderMobileContactsTab(snapshot);
       root.innerHTML = `
-        <div class="mobile-shell mobile-im-shell wx-mobile">
+        <div class="mobile-shell mobile-im-shell wx-mobile${roomNavAnim === "exit" ? " mobile-room-exit" : ""}">
           <div class="mobile-im-body">${mobileBodyHtml}</div>
           <nav class="mobile-bottom-nav" aria-label="${tHtml("主导航")}">
             <button class="mobile-nav-item ${mobileTab === "messages" ? "active" : ""}" data-mobile-tab="messages" type="button">
@@ -9695,6 +9712,9 @@ function render(): void {
   }
 
   bindEvents(snapshot, provider);
+  // Wasis v2.11: record this render's room visibility for the next
+  // render's enter/exit transition (see roomNavAnim above).
+  prevShowMobileGroupStage = showMobileGroupStage;
   if (accountInputSelection) {
     const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
       `#${accountInputSelection.id}`
@@ -9959,6 +9979,11 @@ function bindMobileTabSwipe(body: HTMLElement, state: ManagerSnapshot): void {
     (ev) => {
       if (mobileSwipe && !mobileSwipe.body.isConnected) mobileSwipe = null;
       if (mobileSwipe || ev.touches.length !== 1) return;
+      // Wasis v2.11: the tab swipe is Beranda-only. The handler is bound
+      // to .mobile-im-body, which the room branch does not render — but
+      // refuse explicitly as well whenever a room stage is mounted, so
+      // no future render path can drag a room sideways via this swipe.
+      if (document.querySelector(".mobile-shell .group-chat-stage")) return;
       const t = ev.touches[0];
       mobileSwipe = {
         pointerId: t.identifier,
