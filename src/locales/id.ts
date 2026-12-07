@@ -1027,4 +1027,12 @@ export const indonesian = {
   "Estafet A2A ({0} lompatan)": "Estafet A2A ({0} lompatan)",
   "Ketik perintah atau / ...": "Ketik perintah atau / ...",
   "Info grup": "Info grup",
+  // Wasis v2.6: quota one-liner, dead-account labels, header action toasts.
+  "quota_remaining_used": "Sisa kuota {0}% · {1}% terpakai",
+  "quota_remaining_short": "Sisa {0}%",
+  "account_not_logged_in": "Akun belum login",
+  "account_relogin_needed": "Perlu login ulang",
+  "account_session_expired": "Sesi berakhir",
+  "camera_not_available": "Kamera belum tersedia",
+  "menu_not_available": "Menu belum tersedia",
 } as const;

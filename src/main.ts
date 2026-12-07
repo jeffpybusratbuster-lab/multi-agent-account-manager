@@ -694,6 +694,7 @@ const ICON_SYNC = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" s
 const ICON_QR_SCAN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" x2="17" y1="12" y2="12"/></svg>`;
 const ICON_COPY = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const ICON_SEARCH = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`;
+const ICON_CAMERA = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
 const ICON_EXPORT = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
 const ICON_CONTACTS = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
 const ICON_ME = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>`;
@@ -1608,6 +1609,45 @@ function scheduleDownloadToastDismiss(): void {
   }, 12000);
 }
 
+// Wasis v2.6: local-only toast for the Beranda header action slots
+// (camera / menu). Same .wx-top-toast look as the backend notice toast,
+// but driven by local state — no new feature behind the buttons.
+let headerActionToast: string | null = null;
+let headerActionToastTimer: number | undefined;
+
+function showHeaderActionToast(text: string): void {
+  headerActionToast = text;
+  if (headerActionToastTimer !== undefined) {
+    window.clearTimeout(headerActionToastTimer);
+  }
+  headerActionToastTimer = window.setTimeout(() => {
+    headerActionToastTimer = undefined;
+    headerActionToast = null;
+    rerenderPreservingScroll();
+  }, 2800);
+  rerenderPreservingScroll();
+}
+
+function dismissHeaderActionToast(): void {
+  if (headerActionToastTimer !== undefined) {
+    window.clearTimeout(headerActionToastTimer);
+    headerActionToastTimer = undefined;
+  }
+  headerActionToast = null;
+  rerenderPreservingScroll();
+}
+
+function renderHeaderActionToast(): string {
+  if (!headerActionToast) return "";
+  return `
+    <div id="wx-header-action-toast" class="wx-top-toast is-info" role="status" aria-live="polite">
+      <span class="wx-top-toast-dot" aria-hidden="true"></span>
+      <span class="wx-top-toast-text">${escapeHtml(headerActionToast)}</span>
+      <button id="dismiss-header-action-toast-btn" class="wx-top-toast-close" type="button" title="${tHtml("关闭提示")}" aria-label="${tHtml("关闭提示")}">×</button>
+    </div>
+  `;
+}
+
 const updateState: {
   checking: boolean;
   installing: boolean;
@@ -1824,7 +1864,9 @@ function buildSidebarQuotaSummary(
       const hasUsableExtra =
         Boolean(d.extraLabel || d.extraValue || d.extraUsedPercent !== null) &&
         !quotaState.extraDepleted;
-      const baseText = t("已用 {0}%", usedPct);
+      // Wasis v2.6: one quota subtext line from live values (remaining =
+      // 100 - used): "Sisa kuota {rem}% · {used}% terpakai".
+      const baseText = t("quota_remaining_used", 100 - usedPct, usedPct);
       const wideText = hasUsableExtra ? `${baseText} · ${t("+额外")}` : baseText;
       return {
         tone,
@@ -1856,14 +1898,18 @@ function buildSidebarQuotaSummary(
       ? Math.max(0, Math.min(100, acc.quotaPercent))
       : null;
   const usedBar = remPct !== null ? Math.max(0, Math.min(100, 100 - remPct)) : null;
+  // Wasis v2.6: one quota subtext line from live values; the normalised
+  // one-liner wins over the raw backend quota text when we have a number.
   const text =
-    (acc.quotaText || "").trim() || (usedBar !== null ? t("已用 {0}%", usedBar) : "");
+    remPct !== null
+      ? t("quota_remaining_used", remPct, 100 - remPct)
+      : (acc.quotaText || "").trim();
   if (!text) return null;
   return {
     tone,
     barPct: usedBar,
     wideText: text,
-    narrowText: usedBar !== null ? `${usedBar}%` : text,
+    narrowText: remPct !== null ? t("quota_remaining_short", remPct) : text,
     resetText: "",
     title: text,
   };
@@ -1957,7 +2003,7 @@ function showQuotaHoverPopover(stripEl: HTMLElement, fromRerender = false): void
   const nextHtml = `
     <div class="wx-quota-popover-head">
       <div class="wx-quota-popover-title-wrap">
-        <span class="wx-quota-popover-title">${escapeHtml(acc.alias)}</span>
+        <span class="wx-quota-popover-title">${escapeHtml(snapshot ? sanitizeAccountDisplayName(snapshot, acc) : acc.alias)}</span>
         <span class="wx-quota-popover-sub">${escapeHtml(prov?.shortName ?? acc.providerId)}</span>
       </div>
       <span class="wx-quota-popover-badge ${badgeTone}"><i></i>${escapeHtml(badgeText)}</span>
@@ -2220,16 +2266,6 @@ function quotaRingClass(summary: SidebarQuotaSummary | null): string {
   return "quota-ring-ok";
 }
 
-function quotaPctHtml(
-  acc: AccountRecord,
-  quotaState: { status: QuotaStatus; label: string; extraDepleted: boolean }
-): string {
-  if (typeof acc.quotaPercent !== "number") return "";
-  const tone =
-    quotaState.status === "low" ? "low" : quotaState.status === "critical" ? "critical" : "";
-  return `<span class="wx-quota-pct ${tone}">${Math.max(0, Math.min(100, acc.quotaPercent))}%</span>`;
-}
-
 function buildChatPlatformFilterPills(state: ManagerSnapshot): ChatFilterPill[] {
   const pills: ChatFilterPill[] = [{ id: "all", label: t("全部"), hasUnread: false, hasAlert: false }];
   if (state.groupChats.length > 0) {
@@ -2373,11 +2409,11 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
           <div class="wx-chat-body">
             <div class="wx-chat-top">
               <span class="wx-chat-name">${escapeHtml(g.name)}</span>
-              ${groupModeBadgeHtml(g)}
               <span class="wx-chat-time">${escapeHtml(formatShortTime(lastTs))}</span>
             </div>
             <div class="wx-chat-sub">
               <span class="wx-chat-preview">${escapeHtml(rawPreview)}</span>
+              ${groupModeBadgeHtml(g)}
               <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
             </div>
           </div>
@@ -2413,6 +2449,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
     const pinned = desktopPinnedIds.has(id);
     const isAlertSub = presence.state === "offline" || presence.state === "limited";
     let preview = lightweight ? t("⚡ 轻量原生对话") : t("网页隔离会话");
+    let previewIsQuota = false;
     if (presence.state === "offline") {
       preview = pageError || t("登录态失效，请重登");
     } else if (presence.state === "limited" && !lastDirect) {
@@ -2421,12 +2458,19 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
       preview = lastDirect.content.trim()
         ? `${lastDirect.role === "user" ? t("我: ") : ""}${lastDirect.content.trim()}`
         : t("[附件 {0}]", lastDirect.media?.length ?? 1);
+    } else if (typeof acc.quotaPercent === "number") {
+      // Wasis v2.6: quota is one subtext line from live values, never the
+      // raw backend text and never a separate percent/strip.
+      preview = quotaOneLinerText(acc);
+      previewIsQuota = true;
     } else if (acc.quotaText) {
       // MusK v2.3 Fase 1: no static "tap to open" placeholder — show the real
       // live quota text (or the quota summary) when there is no last message.
       preview = acc.quotaText;
+      previewIsQuota = true;
     } else if (sidebarQuota?.wideText) {
       preview = sidebarQuota.wideText;
+      previewIsQuota = true;
     }
     const timeMs = lastDirect?.createdAtMs ?? acc.createdAtMs;
     const timeText = lastDirect ? formatShortTime(lastDirect.createdAtMs) : "";
@@ -2443,23 +2487,21 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
           <div class="wx-chat-avatar ${isAlertSub ? "warn" : ""} ${quotaRingClass(sidebarQuota)}">
             ${(() => {
               const av = resolveAccountAvatarUrl(acc);
-              return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" />` : `<span>${escapeHtml(computeAvatarText(acc))}</span>`;
+              const displayName = sanitizeAccountDisplayName(state, acc);
+              return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" />` : `<span>${escapeHtml(computeAvatarText(acc, displayName))}</span>`;
             })()}
             <span class="wx-micro-badge">${renderProviderLogo(prov, "wx-micro-logo")}</span>
             ${unread > 0 ? renderUnreadBadgeHtml(unread) : renderPresencePip(presence)}
           </div>
           <div class="wx-chat-body">
             <div class="wx-chat-top">
-              <span class="wx-chat-name">${escapeHtml(acc.alias)}</span>
-              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(prov.shortName)}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
+              <span class="wx-chat-name">${escapeHtml(sanitizeAccountDisplayName(state, acc))}</span>
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
-              <span class="wx-chat-preview ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(preview)}</span>
-              ${quotaPctHtml(acc, quotaState)}
+              <span class="wx-chat-preview ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}${previewIsQuota ? " quota-line" : ""}">${escapeHtml(preview)}</span>
               <button class="wx-pin-btn ${pinned ? "pinned" : ""}" data-desktop-pin-id="${escapeHtml(id)}" title="${pinned ? t("取消置顶") : t("置顶会话")}" type="button">${pinned ? t("已置顶") : t("置顶")}</button>
             </div>
-            ${renderSidebarQuotaStrip(acc, sidebarQuota)}
           </div>
         </div>
       `,
@@ -2666,13 +2708,14 @@ function renderDesktopContactsTab(
                                 <div class="wx-contact-avatar ${isAlertSub ? "warn" : ""}">
                                   ${(() => {
                                     const av = resolveAccountAvatarUrl(acc);
-                                    return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" />` : `<span>${escapeHtml(computeAvatarText(acc))}</span>`;
+                                    const displayName = sanitizeAccountDisplayName(state, acc);
+                                    return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" />` : `<span>${escapeHtml(computeAvatarText(acc, displayName))}</span>`;
                                   })()}
                                   ${renderPresencePip(presence)}
                                 </div>
                                 <div class="wx-contact-meta">
                                   <div class="wx-contact-name-row">
-                                    <span class="wx-contact-name">${escapeHtml(acc.alias)}</span>
+                                    <span class="wx-contact-name">${escapeHtml(sanitizeAccountDisplayName(state, acc))}</span>
                                   </div>
                                   <div class="wx-contact-sub ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(subParts.join(" · ") || t("点击打开会话"))}</div>
                                   ${renderSidebarQuotaStrip(acc, sidebarQuota)}
@@ -3100,7 +3143,7 @@ function renderDesktopDetailDrawer(
       <div class="wx-drawer-body">
         <div class="wx-drawer-card">
           <div class="wx-drawer-title-row">
-            <span class="wx-drawer-name" title="${escapeHtml(acc.alias)}">${escapeHtml(acc.alias)}</span>
+            <span class="wx-drawer-name" title="${escapeHtml(sanitizeAccountDisplayName(state, acc))}">${escapeHtml(sanitizeAccountDisplayName(state, acc))}</span>
             <span class="wx-brand-tag">${escapeHtml(prov?.shortName ?? acc.providerId)}</span>
           </div>
           <div class="wx-drawer-kv"><span>${tHtml("运行模式")}</span><strong>${acc.providerId === "cue" || acc.providerId === "xiaodou" || acc.providerId === "dot" ? t("⚡ 纯原生协议") : lightweight ? t("⚡ 轻量原生协议") : t("网页隔离模式")}</strong></div>
@@ -3406,7 +3449,7 @@ function resolveMemberMeta(
     key,
     isExternal: false,
     acc,
-    alias: acc?.alias ?? key.uuid.slice(0, 6),
+    alias: acc ? sanitizeAccountDisplayName(state, acc) : key.uuid.slice(0, 6),
     providerShort: pInfo?.shortName ?? key.providerId.toUpperCase(),
     loggedOut,
     pageError: loggedOut ? null : findAccountPageError(state, key),
@@ -3471,7 +3514,7 @@ function resolveGroupMessageSenderName(state: ManagerSnapshot, msg: GroupChatMes
     return findExternalAgent(state, msg.sender)?.name || msg.senderName;
   }
   const acc = findAccountRecord(state, msg.sender);
-  return acc?.alias || msg.senderName;
+  return acc ? sanitizeAccountDisplayName(state, acc) : msg.senderName;
 }
 
 function resolveAccountAvatarUrl(
@@ -3502,7 +3545,9 @@ function renderMemberAvatarNode(
     return `<div class="avatar has-photo ${escapeHtml(extraClass)}"${styleAttr}><img src="${escapeHtml(avUrl)}" class="avatar-photo" alt="" draggable="false" /></div>`;
   }
   const cls = acc ? acc.providerId : "custom";
-  const initial = Array.from((acc?.alias || fallbackName).trim())[0]?.toUpperCase() || "#";
+  // Wasis v2.6: never render a raw fallback name as the avatar initial.
+  const nameForInitial = acc ? sanitizeAccountDisplayName(_state, acc) : fallbackName;
+  const initial = Array.from(nameForInitial.trim())[0]?.toUpperCase() || "#";
   const styleAttr = accentColor ? ` style="background:${accentColor};color:#fff"` : "";
   return `<div class="avatar ${cls} ${escapeHtml(extraClass)}"${styleAttr}>${escapeHtml(initial)}</div>`;
 }
@@ -3541,13 +3586,53 @@ function renderCategoryIcon(
   return `<span class="group-provider-tag">${escapeHtml(initial)}</span>`;
 }
 
-function computeAvatarText(acc: AccountRecord): string {
+function computeAvatarText(acc: AccountRecord, displayName?: string): string {
   if (acc.autoAlias) {
     return "@";
   }
-  const clean = acc.alias.trim();
+  const clean = (displayName ?? acc.alias).trim();
   const first = Array.from(clean)[0];
   return first ? first.toUpperCase() : "#";
+}
+
+// Wasis v2.6: the backend sometimes hands an account a raw fallback display
+// name in another language (e.g. the provider's own "not logged in" /
+// "logged-in account" strings). No such string may ever render as an account
+// name: a non-empty name containing CJK characters is replaced — by a
+// localised status label when the session is dead, or by the provider name
+// when the account is logged in but no real name was captured.
+// quotaPercent is the REMAINING percent (backend: remaining = 100 - used);
+// used = 100 - remaining.
+const CJK_RE = /[\u3400-\u4DBF\u4E00-\u9FFF]/u;
+
+function containsCjk(text: string): boolean {
+  return CJK_RE.test(text);
+}
+
+function sanitizeAccountDisplayName(state: ManagerSnapshot, acc: AccountRecord): string {
+  const raw = acc.alias.trim();
+  // Only a non-empty name containing CJK is ever replaced; anything else
+  // (including an empty / pending auto-alias name) keeps existing behaviour.
+  if (!raw || !containsCjk(raw)) return acc.alias;
+  if (acc.authState === "logged_out") return t("account_not_logged_in");
+  if (findAccountPageError(state, acc)) return t("account_relogin_needed");
+  if (acc.authState === "authenticated") {
+    // Logged in, but the backend only captured a generic fallback name
+    // (e.g. its own "logged-in account" string): show the provider name.
+    return state.providers.find((p) => p.id === acc.providerId)?.shortName ?? acc.providerId;
+  }
+  return t("account_session_expired");
+}
+
+function quotaRemainingPct(acc: AccountRecord): number | null {
+  if (typeof acc.quotaPercent !== "number") return null;
+  return Math.max(0, Math.min(100, acc.quotaPercent));
+}
+
+function quotaOneLinerText(acc: AccountRecord): string {
+  const rem = quotaRemainingPct(acc);
+  if (rem === null) return "";
+  return t("quota_remaining_used", rem, 100 - rem);
 }
 
 function splitQuotaValue(raw: string): { main: string; note: string | null } {
@@ -4525,7 +4610,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                       <label class="sync-account-pick-item">
                         <input class="sync-account-pick-cb" type="checkbox" data-account-key="${escapeHtml(key)}" ${checked ? "checked" : ""} ${busyAny ? "disabled" : ""} />
                         <span class="sync-account-pick-tag">${escapeHtml(providerLabel)}</span>
-                        <span class="sync-account-pick-name">${escapeHtml(acc.alias)}</span>
+                        <span class="sync-account-pick-name">${escapeHtml(sanitizeAccountDisplayName(state, acc))}</span>
                         <span class="sync-account-pick-auth ${acc.authState === "authenticated" ? "ok" : ""}">${authLabel}</span>
                       </label>
                     `;
@@ -5122,7 +5207,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                       <span class="group-check-box">${checked ? "✓" : ""}</span>
                       ${renderMemberAvatarNode(state, acc, acc.alias, "mini")}
                       <span class="group-option-meta">
-                        <span class="group-option-name">${escapeHtml(acc.alias)}</span>
+                        <span class="group-option-name">${escapeHtml(sanitizeAccountDisplayName(state, acc))}</span>
                         ${cookieHint ? `<span class="group-option-sub">${escapeHtml(cookieHint.shortText)}</span>` : ""}
                       </span>
                     </button>
@@ -5817,7 +5902,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                             <label class="pool-account-item ${checked ? "checked" : ""}">
                               <input type="checkbox" data-pool-account-provider="${escapeHtml(acc.providerId)}" data-pool-account-uuid="${escapeHtml(acc.uuid)}" ${checked ? "checked" : ""} ${saving ? "disabled" : ""} />
                               <span class="pool-acc-tag">${escapeHtml(pShort)}</span>
-                              <span class="pool-acc-name">${escapeHtml(acc.alias)}</span>
+                              <span class="pool-acc-name">${escapeHtml(sanitizeAccountDisplayName(state, acc))}</span>
                               ${badge}
                             </label>
                           `;
@@ -6042,7 +6127,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                       <div class="dash-alert-item">
                         <div class="dash-alert-info">
                           <span class="wx-brand-tag">${escapeHtml(al.providerName)}</span>
-                          <span class="dash-alert-alias">${escapeHtml(al.acc.alias)}</span>
+                          <span class="dash-alert-alias">${escapeHtml(sanitizeAccountDisplayName(state, al.acc))}</span>
                           <span class="dash-alert-msg">${escapeHtml(al.issueText)}</span>
                         </div>
                         <div class="dash-alert-ops">
@@ -6117,7 +6202,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                               <td>
                                 <div class="dash-acc-cell">
                                   <span class="wx-brand-tag">${escapeHtml(prov?.shortName ?? acc.providerId)}</span>
-                                  <span>${escapeHtml(acc.alias)}</span>
+                                  <span>${escapeHtml(sanitizeAccountDisplayName(state, acc))}</span>
                                 </div>
                               </td>
                               <td><span class="dash-status-pill ${statusCls}">${escapeHtml(statusTxt)}</span></td>
@@ -6197,7 +6282,8 @@ function renderAccountRowHtml(
   const switchingKey = effectiveSwitchingKey(state);
   const switching = isSameKey(switchingKey, acc);
   const active = !switching && isSameKey(state.activeAccount, acc);
-  const avatarText = computeAvatarText(acc);
+  const displayName = sanitizeAccountDisplayName(state, acc);
+  const avatarText = computeAvatarText(acc, displayName);
   const isLoggedOut = acc.authState === "logged_out";
   const pageError = isLoggedOut ? null : findAccountPageError(state, acc);
   const hasPageError = Boolean(pageError);
@@ -6334,7 +6420,7 @@ function renderAccountRowHtml(
         </div>
         <div class="account-meta">
           <div class="account-alias-row">
-            <span class="account-alias" title="${escapeHtml(acc.alias)}">${escapeHtml(acc.alias)}</span>
+            <span class="account-alias" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span>
             ${proxyBadgeHtml}
             ${(acc.providerId === "hark" || acc.providerId === "muse" || acc.providerId === "dot") && acc.lightweightChat ? `<span class="proxy-badge lightweight-pill" title="${tHtml("已开启原生轻量单聊")}">${tHtml("轻量")}</span>` : ""}
             ${shortcutHint}
@@ -6475,12 +6561,12 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
           <div class="wx-chat-body">
             <div class="wx-chat-top">
               <span class="wx-chat-name">${escapeHtml(g.name)}</span>
-              ${groupModeBadgeHtml(g)}
               ${isStreaming ? `<span class="loading-status-badge">${tHtml("回复中")}</span>` : ""}
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
               <span class="wx-chat-preview ${hasNeedsAuth ? "warn" : ""}">${escapeHtml(preview)}</span>
+              ${groupModeBadgeHtml(g)}
             </div>
           </div>
         </div>
@@ -6513,6 +6599,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
     const isAlertSub = presence.state === "offline" || presence.state === "limited";
     const sidebarQuota = buildSidebarQuotaSummary(acc, presence, quotaState);
     let preview = lightweight ? t("⚡ 轻量原生对话") : t("网页隔离会话");
+    let previewIsQuota = false;
     if (presence.state === "offline") {
       preview = pageError || t("登录态失效，请重登");
     } else if (presence.state === "limited" && !lastMsg) {
@@ -6527,12 +6614,18 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
               : lastMsg.status === "error"
                 ? t("[失败] {0}", lastMsg.error ?? t("发送失败"))
                 : t("正在回复…"));
+    } else if (typeof acc.quotaPercent === "number") {
+      // Wasis v2.6: quota is one subtext line from live values.
+      preview = quotaOneLinerText(acc);
+      previewIsQuota = true;
     } else if (acc.quotaText) {
       // MusK v2.3 Fase 1: no static "tap to open" placeholder — show the real
       // live quota text (or the quota summary) when there is no last message.
       preview = acc.quotaText;
+      previewIsQuota = true;
     } else if (sidebarQuota?.wideText) {
       preview = sidebarQuota.wideText;
+      previewIsQuota = true;
     }
 
     const timeText = lastMsg ? formatShortTime(lastMsg.createdAtMs) : "";
@@ -6546,20 +6639,19 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
           <div class="wx-chat-avatar ${isAlertSub ? "warn" : ""} ${quotaRingClass(sidebarQuota)}">
             ${(() => {
               const av = resolveAccountAvatarUrl(acc);
-              return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" draggable="false" />` : `<span>${escapeHtml(computeAvatarText(acc))}</span>`;
+              const displayName = sanitizeAccountDisplayName(state, acc);
+              return av ? `<img src="${escapeHtml(av)}" alt="" class="wx-avatar-img" draggable="false" />` : `<span>${escapeHtml(computeAvatarText(acc, displayName))}</span>`;
             })()}
             <span class="wx-micro-badge">${renderProviderLogo(prov, "wx-micro-logo")}</span>
             ${unread > 0 ? renderUnreadBadgeHtml(unread) : renderPresencePip(presence)}
           </div>
           <div class="wx-chat-body">
             <div class="wx-chat-top">
-              <span class="wx-chat-name">${escapeHtml(acc.alias)}</span>
-              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(prov.shortName)}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
+              <span class="wx-chat-name">${escapeHtml(sanitizeAccountDisplayName(state, acc))}</span>
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
-              <span class="wx-chat-preview ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}">${escapeHtml(preview)}</span>
-              ${quotaPctHtml(acc, quotaState)}
+              <span class="wx-chat-preview ${presence.state === "limited" ? "limited" : isAlertSub ? "warn" : ""}${previewIsQuota ? " quota-line" : ""}">${escapeHtml(preview)}</span>
             </div>
           </div>
         </div>
@@ -6684,6 +6776,10 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
   return `
     <div class="mobile-im-header wx-mob-header">
       <div class="mobile-im-title">Wasis</div>
+      <div class="mobile-im-header-actions wx-mob-header-actions">
+        <button id="mobile-header-camera-btn" class="ghost-icon-btn wx-mob-header-action-btn" type="button" title="${tHtml("camera_not_available")}" aria-label="${tHtml("camera_not_available")}">${ICON_CAMERA}</button>
+        <button id="mobile-header-menu-btn" class="ghost-icon-btn wx-mob-header-action-btn" type="button" title="${tHtml("menu_not_available")}" aria-label="${tHtml("menu_not_available")}">${ICON_MORE_DOTS}</button>
+      </div>
     </div>
     <div class="mobile-search-bar wx-mob-search-bar">
       <span class="mobile-search-icon">${ICON_SEARCH}</span>
@@ -7732,7 +7828,7 @@ function renderNativeDirectStageCard(
     return renderDirectChatShell(state, {
       providerId: acc.providerId,
       uuid: acc.uuid,
-      displayName: acc.alias,
+      displayName: sanitizeAccountDisplayName(state, acc),
       avatarHtml: headerAvatar,
       badgeHtml: authBadge,
       subHtml,
@@ -7783,7 +7879,7 @@ function renderNativeDirectStageCard(
             : avatarHtml
         }
         <div class="cue-stage-heading">
-          <div class="placeholder-title">${escapeHtml(acc.alias)}</div>
+          <div class="placeholder-title">${escapeHtml(sanitizeAccountDisplayName(state, acc))}</div>
           ${authBadge}
         </div>
         <div class="placeholder-desc">
@@ -7878,7 +7974,7 @@ function renderNativeDirectStageCard(
         ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("小豆协议账号")}</span><button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button></div>` : ""}
         ${avatarHtml}
         <div class="cue-stage-heading">
-          <div class="placeholder-title">${escapeHtml(acc.alias)}</div>
+          <div class="placeholder-title">${escapeHtml(sanitizeAccountDisplayName(state, acc))}</div>
           ${authBadge}
         </div>
         <div class="placeholder-desc">
@@ -7916,7 +8012,7 @@ function renderNativeDirectStageCard(
       ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("Cue 协议账号")}</span><button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button></div>` : ""}
       ${avatarHtml}
       <div class="cue-stage-heading">
-        <div class="placeholder-title">${escapeHtml(acc.alias)}</div>
+        <div class="placeholder-title">${escapeHtml(sanitizeAccountDisplayName(state, acc))}</div>
         ${authBadge}
       </div>
       <div class="placeholder-desc">
@@ -9348,6 +9444,7 @@ function render(): void {
         <div class="mobile-shell wx-mobile">
           ${renderGroupRightStage(snapshot)}
           ${renderDesktopNoticeToast(snapshot)}
+          ${renderHeaderActionToast()}
           ${renderDownloadToast()}
           ${renderModal(snapshot, provider)}
         </div>
@@ -9377,6 +9474,7 @@ function render(): void {
             </button>
           </nav>
           ${renderDesktopNoticeToast(snapshot)}
+          ${renderHeaderActionToast()}
           ${renderDownloadToast()}
           ${renderModal(snapshot, provider)}
         </div>
@@ -12298,7 +12396,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         ? {
             providerId: acc.providerId,
             uuid: acc.uuid,
-            displayName: acc.alias,
+            displayName: sanitizeAccountDisplayName(state, acc),
             isExternal: false,
             account: acc,
           }
@@ -13077,6 +13175,19 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector("#dismiss-notice-btn")?.addEventListener("click", () => {
     dismissDesktopNoticeNow();
+  });
+
+  // Wasis v2.6: Beranda header action slots — toast only, no new feature.
+  document.querySelector("#dismiss-header-action-toast-btn")?.addEventListener("click", () => {
+    dismissHeaderActionToast();
+  });
+
+  document.querySelector("#mobile-header-camera-btn")?.addEventListener("click", () => {
+    showHeaderActionToast(t("camera_not_available"));
+  });
+
+  document.querySelector("#mobile-header-menu-btn")?.addEventListener("click", () => {
+    showHeaderActionToast(t("menu_not_available"));
   });
 
   const topToastEl = document.querySelector("#wx-top-toast");

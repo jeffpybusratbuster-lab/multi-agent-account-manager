@@ -1027,4 +1027,12 @@ export const english = {
   "Estafet A2A ({0} lompatan)": "A2A Relay ({0} hops)",
   "Ketik perintah atau / ...": "Type a command or / ...",
   "Info grup": "Group info",
+  // Wasis v2.6: quota one-liner, dead-account labels, header action toasts.
+  "quota_remaining_used": "{0}% quota left · {1}% used",
+  "quota_remaining_short": "{0}% left",
+  "account_not_logged_in": "Account not logged in",
+  "account_relogin_needed": "Re-login required",
+  "account_session_expired": "Session expired",
+  "camera_not_available": "Camera is not available yet",
+  "menu_not_available": "Menu is not available yet",
 } as const;
