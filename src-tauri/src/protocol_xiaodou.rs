@@ -1639,7 +1639,7 @@ fn format_passport_sms_error(data: &Value, raw_text: &str, fallback: &str) -> St
       .to_string();
   }
   if err_code == 2156 {
-    return "Doubao SMS login triggered a zero-trust security check (2156). Please use the official "Phone number + verification code login" window to complete login"
+    return "Doubao SMS login triggered a zero-trust security check (2156). Please use the official “Phone number + verification code login” window to complete login"
       .to_string();
   }
   if err_code == 2191 {

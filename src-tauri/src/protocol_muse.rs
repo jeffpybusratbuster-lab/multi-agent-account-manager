@@ -1344,7 +1344,7 @@ async fn upload_muse_attachments(
   for (idx, att) in attachments.iter().enumerate() {
     let raw_bytes = base64::engine::general_purpose::STANDARD
       .decode(att.data_base64.trim())
-      .map_err(|e| format!("Failed to decode attachment "{}": {e}", att.name))?;
+      .map_err(|e| format!("Failed to decode attachment “{}”: {e}", att.name))?;
     let mime = if att.mime_type.trim().is_empty() {
       "application/octet-stream"
     } else {
@@ -1404,7 +1404,7 @@ async fn upload_muse_attachments(
           )
           .await?;
         if !(200..300).contains(&st) {
-          return Err(format!("Muse chunked upload "{}" returned HTTP {st}", att.name));
+          return Err(format!("Muse chunked upload “{}” returned HTTP {st}", att.name));
         }
       }
     }

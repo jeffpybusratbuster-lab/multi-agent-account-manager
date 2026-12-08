@@ -949,7 +949,7 @@ async fn upload_hark_attachments(
   for att in attachments {
     let raw_bytes = base64::engine::general_purpose::STANDARD
       .decode(att.data_base64.trim())
-      .map_err(|e| format!("Failed to decode attachment "{}": {e}", att.name))?;
+      .map_err(|e| format!("Failed to decode attachment “{}”: {e}", att.name))?;
     let byte_len = raw_bytes.len() as u64;
     let mime = if att.mime_type.trim().is_empty() {
       "application/octet-stream"
