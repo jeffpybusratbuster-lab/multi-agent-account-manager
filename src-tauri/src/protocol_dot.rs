@@ -1431,7 +1431,7 @@ pub async fn resolve_session_info(
   if has_dot_auth_cookie(cookie_header) {
     return fetch_session_info(proxy_url, cookie_header).await;
   }
-  ProtocolOutcome::NeedsAuth("Please click "Sign in with your browser" to complete OpenAI authorization".to_string())
+  ProtocolOutcome::NeedsAuth("Please click “Sign in with your browser” to complete OpenAI authorization".to_string())
 }
 
 pub fn extract_thread_id_from_url(raw_url: &str) -> Option<String> {
