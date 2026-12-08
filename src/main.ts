@@ -1026,6 +1026,21 @@ let snapshot: ManagerSnapshot | null = null;
 let modal: ModalMode = { kind: "none" };
 let optimisticSwitching: AccountKey | null = null;
 let busy = false;
+// Wasis v2.12: optimistic A2A option save for one group (free-chat toggle +
+// moderator picker). While a save is in flight, every render — including
+// manager-state-changed events during a relay — shows the chosen value
+// instead of the stale snapshot value. Cleared when a backend snapshot
+// confirms the value, or when the save is proven to have failed (the
+// control then reverts to the truly saved value).
+let pendingA2aOptions: {
+  groupId: string;
+  freeChat: boolean;
+  moderator: AccountKey | null;
+} | null = null;
+// Generation counter for A2A option saves: two rapid toggles fire two
+// concurrent invokes, and their responses can arrive out of order. Only the
+// newest save may apply its snapshot or clear the pending override.
+let a2aSaveGen = 0;
 // MusK v2.1: set while a backend state change arrived while a <select>
 // (e.g. the moderator picker) had focus and the render was deferred;
 // cleared by the focusout flush below.
@@ -4477,6 +4492,44 @@ async function callCommand(
     busy = false;
     render();
     restoreScrollPosition();
+  }
+}
+
+// Wasis v2.12: pending A2A option save for a group, if one is in flight.
+function pendingA2aFor(groupId: string): {
+  groupId: string;
+  freeChat: boolean;
+  moderator: AccountKey | null;
+} | null {
+  return pendingA2aOptions && pendingA2aOptions.groupId === groupId
+    ? pendingA2aOptions
+    : null;
+}
+
+function sameAccountKeyOrNull(
+  a: AccountKey | null,
+  b: AccountKey | null
+): boolean {
+  return (
+    (a === null && b === null) ||
+    (a !== null && b !== null && sameAccountKey(a, b))
+  );
+}
+
+// Wasis v2.12: drop the optimistic A2A override once a backend snapshot
+// confirms the saved value. Called on every manager-state-changed event and
+// after a successful save, so a stale snapshot arriving mid-save can never
+// snap the control back.
+function maybeClearPendingA2aOptions(snap: ManagerSnapshot): void {
+  const pending = pendingA2aOptions;
+  if (!pending) return;
+  const g = snap.groupChats.find((x) => x.id === pending.groupId);
+  if (
+    g &&
+    (g.freeChat ?? false) === pending.freeChat &&
+    sameAccountKeyOrNull(g.moderator ?? null, pending.moderator)
+  ) {
+    pendingA2aOptions = null;
   }
 }
 
@@ -8888,8 +8941,12 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
 
   const workflowMode: GroupWorkflowMode = activeGroup.workflowMode ?? "a2a_relay";
   const maxRelayHops = activeGroup.maxRelayHops ?? 2;
-  const freeChat = activeGroup.freeChat ?? false;
-  const moderator = activeGroup.moderator ?? null;
+  // Wasis v2.12: while an A2A options save is in flight, show the chosen
+  // value (optimistic) instead of the stale snapshot value — otherwise a
+  // render triggered by a relay event snaps the toggle back mid-save.
+  const pendingA2a = pendingA2aFor(activeGroup.id);
+  const freeChat = pendingA2a ? pendingA2a.freeChat : (activeGroup.freeChat ?? false);
+  const moderator = pendingA2a ? pendingA2a.moderator : (activeGroup.moderator ?? null);
   const chainRunning = activeGroup.messages.some(
     (msg) => msg.status === "queued" || msg.status === "sending" || msg.status === "streaming"
   );
@@ -11053,11 +11110,22 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const mode = btn.dataset.workflowMode as GroupWorkflowMode | undefined;
       const activeGroup = state.groupChats.find((g) => g.id === state.activeGroupId);
       if (!mode || !activeGroup || (activeGroup.workflowMode ?? "a2a_relay") === mode) return;
-      await callCommand("update_group_workflow", {
-        groupId: activeGroup.id,
-        workflowMode: mode,
-        maxRelayHops: activeGroup.maxRelayHops ?? 2,
-      });
+      // Wasis v2.12: same `busy`-drop class as the hop buttons below —
+      // invoke directly so the mode switch cannot be silently dropped.
+      try {
+        snapshot = await invoke<ManagerSnapshot>("update_group_workflow", {
+          groupId: activeGroup.id,
+          workflowMode: mode,
+          maxRelayHops: activeGroup.maxRelayHops ?? 2,
+        });
+        syncViewModeFromSnapshot(snapshot);
+      } catch (err) {
+        if (snapshot) {
+          snapshot = { ...snapshot, notice: t("设置未保存，请重试") };
+        }
+      } finally {
+        render();
+      }
     });
   });
 
@@ -11069,40 +11137,81 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (!activeGroup || !Number.isFinite(hops) || (activeGroup.maxRelayHops ?? 2) === hops) {
         return;
       }
-      await callCommand("update_group_workflow", {
-        groupId: activeGroup.id,
-        workflowMode: activeGroup.workflowMode ?? "a2a_relay",
-        maxRelayHops: hops,
-      });
+      // Wasis v2.12: same `busy`-drop class as the A2A options save — the
+      // hop pick snapped back when clicked mid-relay. Invoke directly so
+      // the save cannot be silently dropped; a real failure surfaces as a
+      // notice instead. (The modal's hop save keeps callCommand — it has
+      // its own saving/error state.)
+      try {
+        snapshot = await invoke<ManagerSnapshot>("update_group_workflow", {
+          groupId: activeGroup.id,
+          workflowMode: activeGroup.workflowMode ?? "a2a_relay",
+          maxRelayHops: hops,
+        });
+        syncViewModeFromSnapshot(snapshot);
+      } catch (err) {
+        if (snapshot) {
+          snapshot = { ...snapshot, notice: t("设置未保存，请重试") };
+        }
+      } finally {
+        render();
+      }
     });
   });
 
-  // MusK v2.1: A2A group options — free-chat toggle, moderator picker, stop.
-  // Root cause of the "moderator doesn't save" bug on Android: the save
-  // path itself is correct, but the pick is lost silently before it ever
-  // reaches the backend — either a full re-render destroys the <select>
-  // while its native picker is open (see the SELECT guard in the
-  // manager-state-changed listener), or callCommand drops the command
-  // while another command is in flight (`busy`) with no feedback, and the
-  // next render then snaps the control back to the old value. Defenses:
-  // bind every copy of the controls, retry once after a short delay, and
-  // surface a notice instead of failing silently so the control shows the
-  // truly saved value.
+  // Wasis v2.12: A2A group options — free-chat toggle, moderator picker, stop.
+  // The v2.1 defenses (bind every copy, retry once, surface a notice) were
+  // not enough: the save still went through callCommand, whose generic path
+  // silently drops the command while another command is in flight (`busy`
+  // — e.g. a Stop-relay tap made a split second earlier), and the next
+  // render then snaps the control back to the old value ("balik mati").
+  // New defenses: invoke update_group_a2a_options directly, bypassing the
+  // `busy` gate like the nav/send paths in callCommand; show the chosen
+  // value optimistically (pendingA2aOptions) until a backend snapshot
+  // confirms it; revert + notice only when the save is proven to have
+  // failed. Retry only on a real invoke error, never on `busy`.
   const saveGroupA2aOptions = async (
     groupId: string,
     freeChat: boolean,
     moderator: AccountKey | null
   ): Promise<boolean> => {
+    const myGen = ++a2aSaveGen;
     const payload = { groupId, freeChat, moderator };
-    if (await callCommand("update_group_a2a_options", payload)) return true;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    return callCommand("update_group_a2a_options", payload);
-  };
-  const showA2aOptionsSaveFailed = (): void => {
-    if (snapshot) {
-      snapshot = { ...snapshot, notice: t("设置未保存，请重试") };
-    }
+    pendingA2aOptions = { groupId, freeChat, moderator };
     render();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        // A newer save superseded this one; never retry a stale value.
+        if (myGen !== a2aSaveGen) return false;
+      }
+      try {
+        const nextSnap = await invoke<ManagerSnapshot>(
+          "update_group_a2a_options",
+          payload
+        );
+        // A newer save already overwrote this value; its response wins.
+        if (myGen !== a2aSaveGen) return true;
+        snapshot = nextSnap;
+        syncViewModeFromSnapshot(snapshot);
+        maybeClearPendingA2aOptions(snapshot);
+        render();
+        return true;
+      } catch (err) {
+        if (myGen !== a2aSaveGen) return false;
+        if (attempt === 1) {
+          // Proven failure: drop the optimistic override so the control
+          // shows the truly saved value, and tell the user (translated).
+          pendingA2aOptions = null;
+          if (snapshot) {
+            snapshot = { ...snapshot, notice: t("设置未保存，请重试") };
+          }
+          render();
+          return false;
+        }
+      }
+    }
+    return false;
   };
 
   document.querySelectorAll("#group-free-chat-toggle").forEach((el) => {
@@ -11111,8 +11220,14 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const activeGroup = state.groupChats.find((g) => g.id === state.activeGroupId);
       if (!activeGroup) return;
       const freeChat = (event.currentTarget as HTMLInputElement).checked;
-      const saved = await saveGroupA2aOptions(activeGroup.id, freeChat, activeGroup.moderator ?? null);
-      if (!saved) showA2aOptionsSaveFailed();
+      // Carry the pending moderator (if a moderator save is in flight) so
+      // this save cannot clobber it with a stale value, and vice versa.
+      const pending = pendingA2aFor(activeGroup.id);
+      await saveGroupA2aOptions(
+        activeGroup.id,
+        freeChat,
+        pending ? pending.moderator : (activeGroup.moderator ?? null)
+      );
     });
   });
 
@@ -11133,8 +11248,12 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           moderator = null;
         }
       }
-      const saved = await saveGroupA2aOptions(activeGroup.id, activeGroup.freeChat ?? false, moderator);
-      if (!saved) showA2aOptionsSaveFailed();
+      const pending = pendingA2aFor(activeGroup.id);
+      await saveGroupA2aOptions(
+        activeGroup.id,
+        pending ? pending.freeChat : (activeGroup.freeChat ?? false),
+        moderator
+      );
     });
   });
 
@@ -15588,6 +15707,9 @@ async function bootstrap(): Promise<void> {
   await listen<ManagerSnapshot>("manager-state-changed", (event) => {
     const prevSnapshot = snapshot;
     const nextSnapshot = event.payload;
+    // Wasis v2.12: an A2A option save may still be in flight — clear the
+    // optimistic override as soon as the backend confirms the saved value.
+    maybeClearPendingA2aOptions(nextSnapshot);
     if (
       modal.kind === "group" &&
       !modal.saving &&
