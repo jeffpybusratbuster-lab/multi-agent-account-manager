@@ -276,20 +276,20 @@ async fn backend_api_json(
             Ok(r) => r,
             Err(retry_err) => {
               return ProtocolOutcome::FallbackWebView(format!(
-                "请求 Dot 接口失败: {}",
+                "Failed to request Dot API: {}",
                 crate::protocol_client::format_reqwest_error(&retry_err)
               ));
             }
           }
         } else {
           return ProtocolOutcome::FallbackWebView(format!(
-            "请求 Dot 接口失败: {}",
+            "Failed to request Dot API: {}",
             crate::protocol_client::format_reqwest_error(&first_err)
           ));
         }
       } else {
         return ProtocolOutcome::FallbackWebView(format!(
-          "请求 Dot 接口失败: {}",
+          "Failed to request Dot API: {}",
           crate::protocol_client::format_reqwest_error(&first_err)
         ));
       }
@@ -304,7 +304,7 @@ async fn backend_api_json(
     .to_string();
   let raw = resp.text().await.unwrap_or_default();
   if is_cloudflare_html(status, &ctype, &raw) {
-    return ProtocolOutcome::FallbackWebView("Dot 接口触发风控验证，请稍后重试".to_string());
+    return ProtocolOutcome::FallbackWebView("Dot API triggered a security verification. Please try again later".to_string());
   }
   let parsed: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
   if status.as_u16() == 401 {
@@ -314,7 +314,7 @@ async fn backend_api_json(
         .and_then(|d| d.get("message").or(Some(d)))
         .or_else(|| parsed.get("message")),
     )
-    .unwrap_or_else(|| "ChatGPT Dot 鉴权已过期，请重新登录".to_string());
+    .unwrap_or_else(|| "ChatGPT Dot authorization has expired. Please log in again".to_string());
     return ProtocolOutcome::NeedsAuth(msg);
   }
   if status.as_u16() == 403 {
@@ -324,15 +324,15 @@ async fn backend_api_json(
         .and_then(|d| d.get("message").or(Some(d)))
         .or_else(|| parsed.get("message")),
     )
-    .unwrap_or_else(|| "当前账号暂无 Dot 权限或需要 Plus / Pro 订阅".to_string());
+    .unwrap_or_else(|| "This account has no Dot access yet, or needs a Plus / Pro subscription".to_string());
     return ProtocolOutcome::FallbackWebView(msg);
   }
   if !status.is_success() {
     let snip: String = raw.trim().chars().take(180).collect();
     let msg = if snip.is_empty() {
-      format!("Dot 接口 {path} 返回 HTTP {}", status.as_u16())
+      format!("Dot API {path} returned HTTP {}", status.as_u16())
     } else {
-      format!("Dot 接口 {path} 返回 HTTP {}: {snip}", status.as_u16())
+      format!("Dot API {path} returned HTTP {}: {snip}", status.as_u16())
     };
     return ProtocolOutcome::FallbackWebView(msg);
   }
@@ -388,7 +388,7 @@ async fn create_dot_profile(
   };
   match parse_single_dot_profile(&val) {
     Some(p) => ProtocolOutcome::Ok(p),
-    None => ProtocolOutcome::FallbackWebView("创建 Dot 助手后未返回有效配置".to_string()),
+    None => ProtocolOutcome::FallbackWebView("No valid configuration was returned after creating the Dot assistant".to_string()),
   }
 }
 
@@ -455,7 +455,7 @@ async fn ensure_dot_messaging_room(
     profile.messaging_room_id = Some(rid.clone());
     return ProtocolOutcome::Ok(rid);
   }
-  ProtocolOutcome::FallbackWebView("未能获取 Dot 聊天房间 ID".to_string())
+  ProtocolOutcome::FallbackWebView("Could not get the Dot chat room ID".to_string())
 }
 
 pub fn extract_dot_avatar_candidates(
@@ -1012,7 +1012,7 @@ async fn send_and_receive_via_messaging_room(
     });
   }
 
-  ProtocolOutcome::FallbackWebView("Dot 聊天房间暂未返回回复，请稍后重试".to_string())
+  ProtocolOutcome::FallbackWebView("The Dot chat room has not returned a reply yet. Please try again later".to_string())
 }
 
 fn now_ms() -> u64 {
@@ -1184,11 +1184,11 @@ pub fn save_oauth_credentials(
   profile_dir: &Path,
   creds: &DotOAuthCredentials,
 ) -> Result<(), String> {
-  fs::create_dir_all(profile_dir).map_err(|e| format!("创建 Dot 凭据目录失败: {e}"))?;
+  fs::create_dir_all(profile_dir).map_err(|e| format!("Failed to create Dot credentials directory: {e}"))?;
   let path = oauth_credentials_path(profile_dir);
   let tmp = profile_dir.join(format!("dot_oauth.{}.tmp", Uuid::new_v4().simple()));
-  let json = serde_json::to_vec_pretty(creds).map_err(|e| format!("序列化 Dot 凭据失败: {e}"))?;
-  fs::write(&tmp, &json).map_err(|e| format!("写入 Dot 凭据失败: {e}"))?;
+  let json = serde_json::to_vec_pretty(creds).map_err(|e| format!("Failed to serialize Dot credentials: {e}"))?;
+  fs::write(&tmp, &json).map_err(|e| format!("Failed to write Dot credentials: {e}"))?;
   #[cfg(unix)]
   {
     use std::os::unix::fs::PermissionsExt;
@@ -1196,7 +1196,7 @@ pub fn save_oauth_credentials(
   }
   fs::rename(&tmp, &path).map_err(|e| {
     let _ = fs::remove_file(&tmp);
-    format!("保存 Dot 凭据失败: {e}")
+    format!("Failed to save Dot credentials: {e}")
   })
 }
 
@@ -1239,7 +1239,7 @@ pub fn build_oauth_authorize_url(redirect_uri: &str, code_challenge: &str, state
 pub fn parse_manual_callback_input(raw: &str) -> Result<DotManualCallbackInput, String> {
   let trimmed = raw.trim();
   if trimmed.is_empty() {
-    return Err("请输入回调 URL 或 Access Token".to_string());
+    return Err("Please enter a callback URL or Access Token".to_string());
   }
   if let Ok(u) = Url::parse(trimmed) {
     if u.scheme() == "http" || u.scheme() == "https" {
@@ -1259,7 +1259,7 @@ pub fn parse_manual_callback_input(raw: &str) -> Result<DotManualCallbackInput, 
         return Ok(DotManualCallbackInput::AuthCode { code: c, state });
       }
       if let Some(desc) = err_desc {
-        return Err(format!("OpenAI 授权返回错误: {desc}"));
+        return Err(format!("OpenAI authorization returned an error: {desc}"));
       }
     }
   }
@@ -1272,7 +1272,7 @@ pub fn parse_manual_callback_input(raw: &str) -> Result<DotManualCallbackInput, 
   if segs.len() == 3 && !segs.iter().any(|s| s.is_empty()) && decode_jwt_payload(stripped).is_some() {
     return Ok(DotManualCallbackInput::AccessToken(stripped.to_string()));
   }
-  Err("未识别到有效的回调 URL（含 ?code=）或 OpenAI Access Token".to_string())
+  Err("No valid callback URL (with ?code=) or OpenAI Access Token found".to_string())
 }
 
 fn parse_token_endpoint_response(
@@ -1292,9 +1292,9 @@ fn parse_token_endpoint_response(
       .unwrap_or_else(|| {
         let snip: String = body.trim().chars().take(160).collect();
         if snip.is_empty() {
-          format!("OpenAI OAuth Token 接口返回 HTTP {}", status.as_u16())
+          format!("OpenAI OAuth Token endpoint returned HTTP {}", status.as_u16())
         } else {
-          format!("OpenAI OAuth Token 接口返回 HTTP {}: {snip}", status.as_u16())
+          format!("OpenAI OAuth Token endpoint returned HTTP {}: {snip}", status.as_u16())
         }
       });
     return Err(err_msg);
@@ -1304,7 +1304,7 @@ fn parse_token_endpoint_response(
     .and_then(|v| v.as_str())
     .map(str::trim)
     .filter(|s| !s.is_empty())
-    .ok_or_else(|| "OpenAI Token 响应缺少 access_token".to_string())?
+    .ok_or_else(|| "OpenAI Token response is missing access_token".to_string())?
     .to_string();
   let refresh_token = val
     .get("refresh_token")
@@ -1367,7 +1367,7 @@ pub async fn exchange_oauth_code(
     .body(form_body)
     .send()
     .await
-    .map_err(|e| format!("换取 OpenAI Token 失败: {e}"))?;
+    .map_err(|e| format!("Failed to exchange for OpenAI Token: {e}"))?;
   let status = resp.status();
   let body = resp.text().await.unwrap_or_default();
   parse_token_endpoint_response(status, &body, None)
@@ -1395,7 +1395,7 @@ pub async fn refresh_oauth_token(
     .body(form_body)
     .send()
     .await
-    .map_err(|e| format!("刷新 OpenAI Token 失败: {e}"))?;
+    .map_err(|e| format!("Failed to refresh OpenAI Token: {e}"))?;
   let status = resp.status();
   let body = resp.text().await.unwrap_or_default();
   parse_token_endpoint_response(status, &body, existing)
@@ -1420,7 +1420,7 @@ pub async fn resolve_session_info(
           }
           Err(err) => {
             if creds.expires_at_ms.map(|exp| exp <= now_ms()).unwrap_or(true) {
-              return ProtocolOutcome::NeedsAuth(format!("OpenAI 登录态已过期: {err}"));
+              return ProtocolOutcome::NeedsAuth(format!("OpenAI login session has expired: {err}"));
             }
           }
         }
@@ -1431,7 +1431,7 @@ pub async fn resolve_session_info(
   if has_dot_auth_cookie(cookie_header) {
     return fetch_session_info(proxy_url, cookie_header).await;
   }
-  ProtocolOutcome::NeedsAuth("请点击「打开系统浏览器登录」完成 OpenAI 授权".to_string())
+  ProtocolOutcome::NeedsAuth("Please click "Sign in with your browser" to complete OpenAI authorization".to_string())
 }
 
 pub fn extract_thread_id_from_url(raw_url: &str) -> Option<String> {
@@ -1917,7 +1917,7 @@ pub async fn fetch_session_info(
   cookie_header: &str,
 ) -> ProtocolOutcome<DotSessionInfo> {
   if cookie_header.trim().is_empty() {
-    return ProtocolOutcome::NeedsAuth("未读取到 ChatGPT 登录 Cookie，请先完成登录".to_string());
+    return ProtocolOutcome::NeedsAuth("No ChatGPT login cookie found. Please log in first".to_string());
   }
   let client = match build_protocol_http_client(proxy_url, 20) {
     Ok(c) => c,
@@ -1933,7 +1933,7 @@ pub async fn fetch_session_info(
     .await
   {
     Ok(r) => r,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("请求 ChatGPT 会话失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Failed to request ChatGPT session: {e}")),
   };
 
   let status = resp.status();
@@ -1951,11 +1951,11 @@ pub async fn fetch_session_info(
     );
   }
   if status.as_u16() == 401 || status.as_u16() == 403 {
-    return ProtocolOutcome::NeedsAuth(format!("ChatGPT 登录已失效 (HTTP {})", status.as_u16()));
+    return ProtocolOutcome::NeedsAuth(format!("ChatGPT login has expired (HTTP {})", status.as_u16()));
   }
   if !status.is_success() {
     return ProtocolOutcome::FallbackWebView(format!(
-      "获取 ChatGPT 会话失败 (HTTP {})",
+      "Failed to get ChatGPT session (HTTP {})",
       status.as_u16()
     ));
   }
@@ -1963,7 +1963,7 @@ pub async fn fetch_session_info(
   let val: Value = match serde_json::from_str(&body) {
     Ok(v) => v,
     Err(_) => {
-      return ProtocolOutcome::FallbackWebView("ChatGPT 会话响应格式异常".to_string());
+      return ProtocolOutcome::FallbackWebView("ChatGPT session response format is invalid".to_string());
     }
   };
   let access_token = val
@@ -1974,7 +1974,7 @@ pub async fn fetch_session_info(
     .filter(|s| !s.is_empty())
     .map(ToString::to_string);
   let Some(access_token) = access_token else {
-    return ProtocolOutcome::NeedsAuth("ChatGPT 当前未登录，请重新授权登录".to_string());
+    return ProtocolOutcome::NeedsAuth("ChatGPT is not logged in. Please re-authorize and log in".to_string());
   };
 
   let (jwt_acc, jwt_plan) = parse_jwt_auth_claims(&access_token);
@@ -2067,20 +2067,20 @@ fn map_asb_error<T>(status_code: u16, body: &Value, raw_text: &str) -> ProtocolO
     .map(ToString::to_string);
   if status_code == 401 || code == Some(16) {
     return ProtocolOutcome::NeedsAuth(
-      msg.unwrap_or_else(|| "ChatGPT Dot 鉴权已过期，请重新登录".to_string()),
+      msg.unwrap_or_else(|| "ChatGPT Dot authorization has expired. Please log in again".to_string()),
     );
   }
   if status_code == 403 || code == Some(7) {
     return ProtocolOutcome::FallbackWebView(
-      msg.unwrap_or_else(|| "当前账号暂无 Dot 权限或需要 Plus / Pro 订阅".to_string()),
+      msg.unwrap_or_else(|| "This account has no Dot access yet, or needs a Plus / Pro subscription".to_string()),
     );
   }
   let detail = msg.unwrap_or_else(|| {
     let snip: String = raw_text.trim().chars().take(180).collect();
     if snip.is_empty() {
-      format!("Dot RPC 返回 HTTP {status_code}")
+      format!("Dot RPC returned HTTP {status_code}")
     } else {
-      format!("Dot RPC 返回 HTTP {status_code}: {snip}")
+      format!("Dot RPC returned HTTP {status_code}: {snip}")
     }
   });
   ProtocolOutcome::FallbackWebView(detail)
@@ -2104,7 +2104,7 @@ async fn asb_unary_rpc(
     .await
   {
     Ok(r) => r,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Dot {method} 请求失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Dot {method} request failed: {e}")),
   };
   let status = resp.status();
   let ctype = resp
@@ -2189,7 +2189,7 @@ async fn resolve_aeon_thread_via_asb(
     ProtocolOutcome::FallbackWebView(err) => return ProtocolOutcome::FallbackWebView(err),
   }
 
-  ProtocolOutcome::FallbackWebView("未能创建或定位 ChatGPT Dot 会话线程".to_string())
+  ProtocolOutcome::FallbackWebView("Could not create or locate the ChatGPT Dot conversation thread".to_string())
 }
 
 fn extract_user_input_text(content_val: &Value) -> String {
@@ -2304,7 +2304,7 @@ pub fn parse_attach_ndjson_line(line: &str) -> Option<DotAttachEvent> {
     let msg = err
       .get("message")
       .and_then(|v| v.as_str())
-      .unwrap_or("Dot 流式连接出错")
+      .unwrap_or("Dot streaming connection error")
       .to_string();
     if code == Some(16) {
       return Some(DotAttachEvent::AuthError(msg));
@@ -2388,7 +2388,7 @@ pub fn parse_attach_ndjson_line(line: &str) -> Option<DotAttachEvent> {
         .get("error")
         .and_then(|e| e.get("message").or(Some(e)))
         .and_then(|v| v.as_str())
-        .unwrap_or("Dot 生成失败")
+        .unwrap_or("Dot generation failed")
         .to_string();
       return Some(DotAttachEvent::Error(msg));
     }
@@ -2453,7 +2453,7 @@ async fn send_and_stream_via_asb(
     .await
   {
     Ok(r) => r,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("建立 Dot 流式订阅失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Failed to establish Dot streaming subscription: {e}")),
   };
   if !attach_resp.status().is_success() {
     let st = attach_resp.status().as_u16();
@@ -2592,7 +2592,7 @@ async fn send_and_stream_via_asb(
   }
 
   if accumulated.trim().is_empty() {
-    return ProtocolOutcome::FallbackWebView("Dot 暂未返回有效回复，建议稍后重试".to_string());
+    return ProtocolOutcome::FallbackWebView("Dot has not returned a valid reply yet. Please try again later".to_string());
   }
 
   ProtocolOutcome::Ok(ProtocolReply {
@@ -2679,7 +2679,7 @@ async fn send_and_stream_with_session(
         )
         .await;
       }
-      return ProtocolOutcome::FallbackWebView("未能定位当前 Dot 助手的聊天房间".to_string());
+      return ProtocolOutcome::FallbackWebView("Could not locate the current Dot assistant's chat room".to_string());
     }
     ProtocolOutcome::FallbackWebView(tbo_err) => {
       let (thread_id, canonical_url) = match resolve_aeon_thread_via_asb(&client, session).await {

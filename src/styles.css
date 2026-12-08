@@ -3574,6 +3574,18 @@ body,
 .group-messages {
   flex: 1;
   overflow-y: auto;
+  /* Wasis v2.12: lock horizontal movement in every shell. This list is a
+     vertical scroller (overflow-y: auto), so without an explicit lock its
+     overflow-x computes to auto: any over-wide child (a flex row that
+     cannot shrink below its min-content, a long unbroken word) gives the
+     whole list a horizontal scroll range and a scrollbar at the bottom,
+     and messages can sit cut off mid-word (PC room "Edit Video",
+     2026-12-09). Same lock the v2.11 fix applied to mobile only
+     (.wx-mobile .group-messages) — desktop (.wx-desktop .group-messages)
+     had only a background and no lock, so the scrollbar stayed on PC.
+     overflow-x: hidden removes that range; vertical scrolling is
+     untouched. */
+  overflow-x: hidden;
   padding: 18px 20px;
   background: var(--stage-bg);
   display: flex;
@@ -3609,6 +3621,10 @@ body,
   gap: 10px;
   align-items: flex-start;
   max-width: 88%;
+  /* Wasis v2.12: let the row shrink below its min-content width (same as
+     the v2.11 .wx-mobile .group-msg rule, now for every shell) so a row
+     can never be wider than the list in the first place. */
+  min-width: 0;
 }
 
 .group-msg.user {

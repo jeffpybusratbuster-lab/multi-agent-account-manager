@@ -52,13 +52,13 @@ pub fn build_fresh_protocol_http_client(
   if let Some(upstream) = proxy_url {
     let effective = crate::proxy_bridge::resolve_local_http_proxy(upstream)?;
     let proxy = reqwest::Proxy::all(effective.as_str())
-      .map_err(|e| format!("构造协议代理失败: {e}"))?;
+      .map_err(|e| format!("Failed to build the protocol proxy: {e}"))?;
     builder = builder.proxy(proxy);
   }
 
   builder
     .build()
-    .map_err(|e| format!("初始化协议 HTTP 客户端失败: {e}"))
+    .map_err(|e| format!("Failed to initialize the protocol HTTP client: {e}"))
 }
 
 pub fn evict_protocol_http_client(proxy_url: Option<&url::Url>) {
@@ -78,13 +78,13 @@ pub fn evict_protocol_http_client(proxy_url: Option<&url::Url>) {
 pub fn classify_transport_hint(chain: &str, is_timeout: bool, is_connect: bool) -> Option<&'static str> {
   let lower = chain.to_ascii_lowercase();
   if lower.contains("503") || lower.contains("tunnel") {
-    Some("代理隧道不可用，请检查账号代理或系统代理节点")
+    Some("Proxy tunnel unavailable; please check the account proxy or system proxy node")
   } else if lower.contains("407") {
-    Some("代理认证失败 (HTTP 407)")
+    Some("Proxy authentication failed (HTTP 407)")
   } else if is_timeout || lower.contains("timed out") || lower.contains("timeout") {
-    Some("连接超时")
+    Some("Connection timed out")
   } else if is_connect {
-    Some("网络连接失败，请检查代理或网络")
+    Some("Network connection failed; please check the proxy or network")
   } else {
     None
   }
@@ -233,19 +233,19 @@ mod tests {
   fn classify_transport_hint_identifies_proxy_tunnel_and_timeout() {
     assert_eq!(
       classify_transport_hint("hyper::Error(Connect, TunnelUnsuccessful): 503", false, true),
-      Some("代理隧道不可用，请检查账号代理或系统代理节点")
+      Some("Proxy tunnel unavailable; please check the account proxy or system proxy node")
     );
     assert_eq!(
       classify_transport_hint("proxy authentication required: 407", false, true),
-      Some("代理认证失败 (HTTP 407)")
+      Some("Proxy authentication failed (HTTP 407)")
     );
     assert_eq!(
       classify_transport_hint("operation timed out", true, false),
-      Some("连接超时")
+      Some("Connection timed out")
     );
     assert_eq!(
       classify_transport_hint("connection refused", false, true),
-      Some("网络连接失败，请检查代理或网络")
+      Some("Network connection failed; please check the proxy or network")
     );
     assert_eq!(classify_transport_hint("unexpected eof", false, false), None);
   }

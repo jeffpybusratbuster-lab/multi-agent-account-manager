@@ -736,7 +736,7 @@ fn push_unique_node(
 pub fn parse_subscription_content(raw: &str) -> Result<Vec<SubscriptionNode>, String> {
   let trimmed = raw.trim();
   if trimmed.is_empty() {
-    return Err("订阅内容为空".to_string());
+    return Err("Subscription content is empty".to_string());
   }
 
   let mut nodes = Vec::new();
@@ -808,7 +808,7 @@ pub fn parse_subscription_content(raw: &str) -> Result<Vec<SubscriptionNode>, St
   }
 
   if nodes.is_empty() {
-    return Err("未能从订阅内容中解析出支持的节点（支持 Clash YAML / Base64 URI / sing-box JSON）".to_string());
+    return Err("Could not parse any supported nodes from the subscription (supports Clash YAML / Base64 URI / sing-box JSON)".to_string());
   }
   Ok(nodes)
 }
@@ -858,10 +858,10 @@ async fn fetch_via_reqwest(
 ) -> Result<Vec<SubscriptionNode>, String> {
   let mut resp = send_subscription_get(url, accept_invalid_certs, no_proxy)
     .await
-    .map_err(|e| format!("拉取订阅失败: {}", format_error_chain(&e)))?;
+    .map_err(|e| format!("Failed to fetch the subscription: {}", format_error_chain(&e)))?;
   let status = resp.status();
   if !status.is_success() {
-    return Err(format!("订阅服务器返回异常状态 HTTP {}", status.as_u16()));
+    return Err(format!("Subscription server returned an abnormal HTTP {} status", status.as_u16()));
   }
   let mut buf: Vec<u8> = Vec::new();
   let mut read_err: Option<String> = None;
@@ -870,12 +870,12 @@ async fn fetch_via_reqwest(
       Ok(Some(chunk)) => {
         buf.extend_from_slice(&chunk);
         if buf.len() > 10 * 1024 * 1024 {
-          return Err("订阅内容过大（超过 10MB）".to_string());
+          return Err("Subscription content is too large (over 10 MB)".to_string());
         }
       }
       Ok(None) => break,
       Err(e) => {
-        read_err = Some(format!("读取订阅响应内容失败: {}", format_error_chain(&e)));
+        read_err = Some(format!("Failed to read the subscription response: {}", format_error_chain(&e)));
         break;
       }
     }
@@ -884,7 +884,7 @@ async fn fetch_via_reqwest(
     if let Some(err) = read_err {
       return Err(err);
     }
-    return Err("订阅服务器返回空内容".to_string());
+    return Err("Subscription server returned empty content".to_string());
   }
   let body = String::from_utf8_lossy(&buf);
   let clean_body = body.strip_prefix('\u{feff}').unwrap_or(&body);
@@ -922,15 +922,15 @@ async fn fetch_via_system_curl(url: &str) -> Result<Vec<SubscriptionNode>, Strin
     cmd.output()
   })
   .await
-  .map_err(|e| format!("curl 调用失败: {e}"))?
-  .map_err(|e| format!("执行 curl 失败: {e}"))?;
+  .map_err(|e| format!("curl call failed: {e}"))?
+  .map_err(|e| format!("Failed to run curl: {e}"))?;
 
   if !out.status.success() && out.stdout.is_empty() {
     let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
     return Err(if err.is_empty() {
-      format!("curl 请求失败 ({})", out.status)
+      format!("curl request failed ({})", out.status)
     } else {
-      format!("curl 请求失败: {err}")
+      format!("curl request failed: {err}")
     });
   }
   let body = String::from_utf8_lossy(&out.stdout);
@@ -941,7 +941,7 @@ async fn fetch_via_system_curl(url: &str) -> Result<Vec<SubscriptionNode>, Strin
 pub async fn fetch_subscription_nodes(source: &str) -> Result<Vec<SubscriptionNode>, String> {
   let trimmed = source.trim();
   if trimmed.is_empty() {
-    return Err("请输入订阅链接或节点分享内容".to_string());
+    return Err("Enter a subscription link or node share content".to_string());
   }
   if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
     let first_err = match fetch_via_reqwest(trimmed, false, false).await {
@@ -1108,17 +1108,17 @@ pub fn build_manual_proxy_outbound(
   bind_interface: Option<&str>,
 ) -> Result<Value, String> {
   let parsed = crate::platform::parse_account_proxy(raw_url)?
-    .ok_or_else(|| "代理地址不能为空".to_string())?;
+    .ok_or_else(|| "Proxy address must not be empty".to_string())?;
   let server = parsed
     .host_str()
     .map(str::trim)
     .filter(|s| !s.is_empty())
-    .ok_or_else(|| "代理地址缺少主机名".to_string())?
+    .ok_or_else(|| "Proxy address is missing a hostname".to_string())?
     .trim_matches(['[', ']'])
     .to_string();
   let port = parsed
     .port_or_known_default()
-    .ok_or_else(|| "代理地址缺少端口".to_string())?;
+    .ok_or_else(|| "Proxy address is missing a port".to_string())?;
 
   let mut out = serde_json::Map::new();
   out.insert("tag".to_string(), json!(tag));
@@ -1137,7 +1137,7 @@ pub fn build_manual_proxy_outbound(
       out.insert("type".to_string(), json!("socks"));
       out.insert("version".to_string(), json!("5"));
     }
-    other => return Err(format!("不支持的链式代理协议: {other}")),
+    other => return Err(format!("Unsupported chained proxy protocol: {other}")),
   }
 
   let user = percent_decode(parsed.username());
@@ -1488,7 +1488,7 @@ mod desktop_runtime {
       return Ok(PathBuf::from(exe_name));
     }
 
-    Err("未找到内置 sing-box 核心可执行文件，请检查安装完整性或运行 scripts/fetch-sing-box.mjs".to_string())
+    Err("Built-in sing-box binary not found. Check the installation or run scripts/fetch-sing-box.mjs".to_string())
   }
 
   fn which_in_path(bin: &str) -> Option<PathBuf> {
@@ -1507,10 +1507,10 @@ mod desktop_runtime {
     let mut ports = Vec::with_capacity(count);
     for _ in 0..count {
       let l = std::net::TcpListener::bind("127.0.0.1:0")
-        .map_err(|e| format!("分配本地代理端口失败: {e}"))?;
+        .map_err(|e| format!("Failed to allocate a local proxy port: {e}"))?;
       let port = l
         .local_addr()
-        .map_err(|e| format!("读取本地代理端口失败: {e}"))?
+        .map_err(|e| format!("Failed to read the local proxy port: {e}"))?
         .port();
       ports.push(port);
       held.push(l);
@@ -1536,7 +1536,7 @@ mod desktop_runtime {
     }
     cmd
       .spawn()
-      .map_err(|e| format!("启动 sing-box 内核失败: {e}"))
+      .map_err(|e| format!("Failed to start the sing-box core: {e}"))
   }
 
   async fn wait_port_ready(port: u16, child: &mut Child) -> Result<(), String> {
@@ -1550,9 +1550,9 @@ mod desktop_runtime {
         }
         let detail = stderr_msg.trim();
         return Err(if detail.is_empty() {
-          format!("sing-box 启动后异常退出 ({status})")
+          format!("sing-box exited abnormally after starting ({status})")
         } else {
-          format!("sing-box 启动失败: {}", detail.chars().take(240).collect::<String>())
+          format!("Failed to start sing-box: {}", detail.chars().take(240).collect::<String>())
         });
       }
       if tokio::net::TcpStream::connect(&addr).await.is_ok() {
@@ -1560,7 +1560,7 @@ mod desktop_runtime {
       }
       tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    Err("等待 sing-box 本地端口就绪超时".to_string())
+    Err("Timed out waiting for the sing-box local port to become ready".to_string())
   }
 
   pub fn shutdown_all() {
@@ -1623,8 +1623,8 @@ mod desktop_runtime {
     let dir = app
       .path()
       .app_data_dir()
-      .map_err(|e| format!("获取应用数据目录失败: {e}"))?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建数据目录失败: {e}"))?;
+      .map_err(|e| format!("Failed to get the app data directory: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create the data directory: {e}"))?;
     Ok(dir)
   }
 
@@ -1827,9 +1827,9 @@ mod desktop_runtime {
     );
     let cfg_path = runtime_dir(app)?.join("sing-box-runtime.json");
     let cfg_bytes =
-      serde_json::to_vec_pretty(&cfg_json).map_err(|e| format!("序列化 sing-box 配置失败: {e}"))?;
+      serde_json::to_vec_pretty(&cfg_json).map_err(|e| format!("Failed to serialize the sing-box config: {e}"))?;
     std::fs::write(&cfg_path, cfg_bytes)
-      .map_err(|e| format!("写入 sing-box 配置失败: {e}"))?;
+      .map_err(|e| format!("Failed to write the sing-box config: {e}"))?;
 
     let mut child = spawn_singbox_process(&bin, &cfg_path)?;
     if let Err(err) = wait_port_ready(ports[0], &mut child).await {
@@ -1891,7 +1891,7 @@ mod desktop_runtime {
     let bin = resolve_singbox_binary()?;
     let port = *allocate_free_ports(1)?
       .first()
-      .ok_or_else(|| "分配本地链式测速端口失败".to_string())?;
+      .ok_or_else(|| "Failed to allocate a local chained speed-test port".to_string())?;
     let bypass_iface = if relay_spec.bypass_tun {
       detect_physical_bypass_interface()
     } else {
@@ -1911,9 +1911,9 @@ mod desktop_runtime {
     );
     let cfg_path = runtime_dir(app)?.join("sing-box-chain-test.json");
     let cfg_bytes =
-      serde_json::to_vec_pretty(&cfg_json).map_err(|e| format!("序列化链式测速配置失败: {e}"))?;
+      serde_json::to_vec_pretty(&cfg_json).map_err(|e| format!("Failed to serialize the chained speed-test config: {e}"))?;
     std::fs::write(&cfg_path, cfg_bytes)
-      .map_err(|e| format!("写入链式测速配置失败: {e}"))?;
+      .map_err(|e| format!("Failed to write the chained speed-test config: {e}"))?;
 
     let mut child = match spawn_singbox_process(&bin, &cfg_path) {
       Ok(c) => c,
@@ -1940,7 +1940,7 @@ mod desktop_runtime {
     let _ = std::fs::remove_file(&cfg_path);
 
     let mut result = res?;
-    let route_tag = format!("中转({}) → 落地代理", relay_spec.label);
+    let route_tag = format!("Relay({}) → landing proxy", relay_spec.label);
     result.route_label = Some(route_tag.clone());
     if let Some((ip, loc)) = exit_info {
       let loc_part = loc
@@ -1949,7 +1949,7 @@ mod desktop_runtime {
         .unwrap_or_default();
       result.exit_ip = Some(ip.clone());
       result.exit_location = loc;
-      result.message = format!("{route_tag} · {} · 出口 {ip}{loc_part}", result.message);
+      result.message = format!("{route_tag} · {} · exit {ip}{loc_part}", result.message);
     } else {
       result.message = format!("{route_tag} · {}", result.message);
     }
@@ -1972,7 +1972,7 @@ mod desktop_runtime {
     let bin = resolve_singbox_binary()?;
     let clash_api_port = *allocate_free_ports(1)?
       .first()
-      .ok_or_else(|| "分配本地测速端口失败".to_string())?;
+      .ok_or_else(|| "Failed to allocate a local speed-test port".to_string())?;
     let bypass_iface = if bypass_tun {
       detect_physical_bypass_interface()
     } else {
@@ -1981,9 +1981,9 @@ mod desktop_runtime {
     let cfg_json = build_singbox_test_config(&active, clash_api_port, bypass_iface.as_deref());
     let cfg_path = runtime_dir(app)?.join("sing-box-test.json");
     let cfg_bytes =
-      serde_json::to_vec_pretty(&cfg_json).map_err(|e| format!("序列化测速配置失败: {e}"))?;
+      serde_json::to_vec_pretty(&cfg_json).map_err(|e| format!("Failed to serialize the speed-test config: {e}"))?;
     std::fs::write(&cfg_path, cfg_bytes)
-      .map_err(|e| format!("写入测速配置失败: {e}"))?;
+      .map_err(|e| format!("Failed to write the speed-test config: {e}"))?;
 
     let mut child = spawn_singbox_process(&bin, &cfg_path)?;
     if let Err(err) = wait_port_ready(clash_api_port, &mut child).await {
@@ -1998,12 +1998,12 @@ mod desktop_runtime {
       .connect_timeout(Duration::from_secs(2))
       .timeout(Duration::from_secs(6))
       .build()
-      .map_err(|e| format!("初始化测速客户端失败: {e}"))?;
+      .map_err(|e| format!("Failed to initialize the speed-test client: {e}"))?;
 
     let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(12));
     let mut tasks = Vec::with_capacity(active.len());
     let bypass_tag = if bypass_iface.is_some() {
-      "（已绕过 TUN）"
+      " (TUN bypassed)"
     } else {
       ""
     };
@@ -2024,9 +2024,9 @@ mod desktop_runtime {
             let body: Value = resp.json().await.unwrap_or(Value::Null);
             if status.is_success() {
               if let Some(delay) = body.get("delay").and_then(|v| v.as_u64()).filter(|d| *d > 0) {
-                Ok((delay, format!("节点连通 · 延迟 {delay}ms{suffix}")))
+                Ok((delay, format!("Node connected · {delay}ms latency{suffix}")))
               } else {
-                Err("测速未返回有效延迟".to_string())
+                Err("Speed test returned no valid latency".to_string())
               }
             } else {
               let msg = body
@@ -2034,15 +2034,15 @@ mod desktop_runtime {
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
               if status.as_u16() == 504 || msg.eq_ignore_ascii_case("Timeout") {
-                Err("节点连接超时".to_string())
+                Err("Node connection timed out".to_string())
               } else if !msg.is_empty() {
-                Err(format!("节点不可用: {msg}"))
+                Err(format!("Node unavailable: {msg}"))
               } else {
-                Err(format!("节点不可用 (HTTP {})", status.as_u16()))
+                Err(format!("Node unavailable (HTTP {})", status.as_u16()))
               }
             }
           }
-          Err(err) => Err(format!("测速请求失败: {err}")),
+          Err(err) => Err(format!("Speed-test request failed: {err}")),
         };
         (node_id, label, res)
       }));
@@ -2097,7 +2097,7 @@ pub async fn probe_chained_proxy_temp(
   _landing_url: &str,
   _entry_url: &str,
 ) -> Result<crate::platform::ProxyTestResult, String> {
-  Err("当前平台不支持内置 sing-box 二级链式代理测试".to_string())
+  Err("This platform does not support the built-in sing-box two-hop chained proxy test".to_string())
 }
 
 #[cfg(not(desktop))]

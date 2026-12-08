@@ -1578,7 +1578,7 @@ function dismissDesktopNoticeNow(): void {
 
 function scheduleDesktopNoticeDismiss(text: string): void {
   clearDesktopNoticeTimer();
-  const isErr = /失败|错误|异常|拒绝|无法|失效|超时/.test(text);
+  const isErr = /失败|错误|异常|拒绝|无法|失效|超时|failed|failure|error|invalid|denied|expired|timeout|timed out|unable|cannot|missing/i.test(text);
   const delayMs = isErr ? 5000 : 2800;
   desktopNoticeTimer = window.setTimeout(() => {
     desktopNoticeTimer = undefined;
@@ -1607,7 +1607,7 @@ function syncDesktopNoticeAutoDismiss(state: ManagerSnapshot): void {
 function renderDesktopNoticeToast(state: ManagerSnapshot): string {
   const text = state.notice?.trim();
   if (!text) return "";
-  const isErr = /失败|错误|异常|拒绝|无法|失效|超时/.test(text);
+  const isErr = /失败|错误|异常|拒绝|无法|失效|超时|failed|failure|error|invalid|denied|expired|timeout|timed out|unable|cannot|missing/i.test(text);
   return `
     <div id="wx-top-toast" class="wx-top-toast ${isErr ? "is-error" : "is-info"}" role="status" aria-live="polite">
       <span class="wx-top-toast-dot" aria-hidden="true"></span>

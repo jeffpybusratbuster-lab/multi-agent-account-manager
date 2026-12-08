@@ -138,10 +138,10 @@ pub async fn auth_check(
   cookie_header: &str,
 ) -> ProtocolOutcome<bool> {
   if cookie_header.trim().is_empty() {
-    return ProtocolOutcome::NeedsAuth("缺少 Muse 登录 Cookie".to_string());
+    return ProtocolOutcome::NeedsAuth("Missing Muse login cookie".to_string());
   }
   let Ok(client) = build_protocol_http_client(proxy_url, 15) else {
-    return ProtocolOutcome::FallbackWebView("初始化 Muse 协议客户端失败".to_string());
+    return ProtocolOutcome::FallbackWebView("Failed to initialize Muse protocol client".to_string());
   };
   let resp = match client
     .post(format!("{MUSE_ORIGIN}/api/auth/check"))
@@ -151,20 +151,20 @@ pub async fn auth_check(
     .await
   {
     Ok(r) => r,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Muse 鉴权请求失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Muse auth request failed: {e}")),
   };
   let status = resp.status().as_u16();
   let body_text = resp.text().await.unwrap_or_default();
   if status == 401 || status == 403 {
-    return ProtocolOutcome::NeedsAuth("Muse 登录已过期".to_string());
+    return ProtocolOutcome::NeedsAuth("Muse login has expired".to_string());
   }
   if let Ok(v) = serde_json::from_str::<Value>(&body_text) {
     if v.get("ok").and_then(|b| b.as_bool()) == Some(true) {
       return ProtocolOutcome::Ok(true);
     }
-    return ProtocolOutcome::NeedsAuth("Muse 会话未登录".to_string());
+    return ProtocolOutcome::NeedsAuth("Muse session is not logged in".to_string());
   }
-  ProtocolOutcome::FallbackWebView("Muse 鉴权响应解析失败".to_string())
+  ProtocolOutcome::FallbackWebView("Failed to parse Muse auth response".to_string())
 }
 
 fn format_muse_reset_epoch(raw_ts: f64) -> Option<String> {
@@ -548,10 +548,10 @@ pub async fn fetch_gateway_creds(
       .await
     {
       Ok(r) => r,
-      Err(e) => return ProtocolOutcome::FallbackWebView(format!("Muse lease-vm 失败: {e}")),
+      Err(e) => return ProtocolOutcome::FallbackWebView(format!("Muse lease-vm failed: {e}")),
     };
     if resp.status().as_u16() == 401 || resp.status().as_u16() == 403 {
-      return ProtocolOutcome::NeedsAuth("Muse 登录已过期".to_string());
+      return ProtocolOutcome::NeedsAuth("Muse login has expired".to_string());
     }
     if !resp.status().is_success() {
       continue;
@@ -577,7 +577,7 @@ pub async fn fetch_gateway_creds(
   }
 
   let Some((vm_id, vm_name, gateway_url)) = leased else {
-    return ProtocolOutcome::FallbackWebView("Muse VM 暂未分配，回退 WebView".to_string());
+    return ProtocolOutcome::FallbackWebView("Muse VM not assigned yet, falling back to WebView".to_string());
   };
 
   let tok_resp = match client
@@ -588,13 +588,13 @@ pub async fn fetch_gateway_creds(
     .await
   {
     Ok(r) => r,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Muse 获取 token 失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Failed to get Muse token: {e}")),
   };
   let Ok(tok_json) = tok_resp.json::<Value>().await else {
-    return ProtocolOutcome::FallbackWebView("Muse token JSON 无效".to_string());
+    return ProtocolOutcome::FallbackWebView("Muse token JSON is invalid".to_string());
   };
   let Some(auth_token) = tok_json.get("token").and_then(|s| s.as_str()).filter(|s| !s.is_empty()) else {
-    return ProtocolOutcome::FallbackWebView("Muse 缺少 gateway auth_token".to_string());
+    return ProtocolOutcome::FallbackWebView("Muse is missing gateway auth_token".to_string());
   };
 
   let mut notary_token = tok_json
@@ -789,7 +789,7 @@ fn encrypt_noise_request(
     let mut out = vec![0u8; plain.len() + 16];
     let n = transport
       .write_message(*send_nonce, &plain, &mut out)
-      .map_err(|e| format!("Noise 加密帧失败: {e}"))?;
+      .map_err(|e| format!("Failed to encrypt Noise frame: {e}"))?;
     *send_nonce += 1;
     out.truncate(n);
     frames.push(out);
@@ -896,7 +896,7 @@ impl MuseNoiseConn {
         .ws
         .send(Message::Binary(f.into()))
         .await
-        .map_err(|e| format!("Muse Noise 发送帧失败: {e}"))?;
+        .map_err(|e| format!("Failed to send Muse Noise frame: {e}"))?;
     }
     Ok(())
   }
@@ -912,14 +912,14 @@ impl MuseNoiseConn {
       let raw_ws = match next_msg {
         Ok(Some(Ok(Message::Binary(b)))) => b,
         Ok(Some(Ok(_))) => continue,
-        Ok(_) => return Err(MuseReadErr::Fatal("Muse Noise 连接已关闭".to_string())),
+        Ok(_) => return Err(MuseReadErr::Fatal("Muse Noise connection is closed".to_string())),
         Err(_) => return Err(MuseReadErr::Timeout),
       };
       let mut plain = vec![0u8; raw_ws.len() + 32];
       let pn = self
         .transport
         .read_message(self.recv_nonce, &raw_ws, &mut plain)
-        .map_err(|e| MuseReadErr::Fatal(format!("Muse Noise 解密失败: {e}")))?;
+        .map_err(|e| MuseReadErr::Fatal(format!("Failed to decrypt Muse Noise: {e}")))?;
       self.recv_nonce += 1;
       let Ok(nf) = pb_decode(&plain[..pn]) else {
         continue;
@@ -1066,10 +1066,10 @@ impl MuseNoiseConn {
     loop {
       let now = tokio::time::Instant::now();
       if now >= deadline {
-        return Err(format!("Muse Noise 请求 {path} 超时"));
+        return Err(format!("Muse Noise request {path} timed out"));
       }
       let ev = self.read_next_event(deadline - now).await.map_err(|e| match e {
-        MuseReadErr::Timeout => format!("Muse Noise 请求 {path} 超时"),
+        MuseReadErr::Timeout => format!("Muse Noise request {path} timed out"),
         MuseReadErr::Fatal(msg) => msg,
       })?;
       match ev {
@@ -1184,12 +1184,12 @@ impl MuseNoiseConn {
 fn map_muse_decision_option(raw: &str) -> DirectApprovalOption {
   let clean = raw.trim().to_ascii_lowercase();
   let (label, wire_decision, destructive) = match clean.as_str() {
-    "allow" => ("允许", "allow".to_string(), false),
-    "allow_once" => ("允许一次", "allow_once".to_string(), false),
-    "allow_session" => ("本次任务允许", "allow_session".to_string(), false),
-    "allow_always" | "allow_always_scoped" => ("始终允许", "allow_always".to_string(), false),
-    "deny" => ("拒绝", "deny".to_string(), true),
-    "deny_always" => ("始终拒绝", "deny_always".to_string(), true),
+    "allow" => ("Allow", "allow".to_string(), false),
+    "allow_once" => ("Allow once", "allow_once".to_string(), false),
+    "allow_session" => ("Allow for this task", "allow_session".to_string(), false),
+    "allow_always" | "allow_always_scoped" => ("Always allow", "allow_always".to_string(), false),
+    "deny" => ("Deny", "deny".to_string(), true),
+    "deny_always" => ("Always deny", "deny_always".to_string(), true),
     _ => (raw.trim(), clean.clone(), clean.contains("deny")),
   };
   DirectApprovalOption {
@@ -1219,10 +1219,10 @@ fn build_muse_approval_request(item: &Value, approval_id: String) -> DirectAppro
     .filter(|s| !s.is_empty());
 
   let summary = match (title, desc) {
-    (Some(t), Some(d)) if t != d => format!("{t}：{d}"),
+    (Some(t), Some(d)) if t != d => format!("{t}: {d}"),
     (Some(t), _) => t.to_string(),
     (_, Some(d)) => d.to_string(),
-    _ => "Muse 请求授权确认".to_string(),
+    _ => "Muse requests authorization confirmation".to_string(),
   };
 
   let mut options = Vec::new();
@@ -1344,7 +1344,7 @@ async fn upload_muse_attachments(
   for (idx, att) in attachments.iter().enumerate() {
     let raw_bytes = base64::engine::general_purpose::STANDARD
       .decode(att.data_base64.trim())
-      .map_err(|e| format!("解码附件「{}」失败: {e}", att.name))?;
+      .map_err(|e| format!("Failed to decode attachment "{}": {e}", att.name))?;
     let mime = if att.mime_type.trim().is_empty() {
       "application/octet-stream"
     } else {
@@ -1381,7 +1381,7 @@ async fn upload_muse_attachments(
         )
         .await?;
       if !(200..300).contains(&st) {
-        return Err(format!("Muse 写入空文件返回 HTTP {st}"));
+        return Err(format!("Muse empty-file write returned HTTP {st}"));
       }
     } else {
       for (c_idx, chunk) in raw_bytes.chunks(MUSE_FS_CHUNK_BYTES).enumerate() {
@@ -1404,7 +1404,7 @@ async fn upload_muse_attachments(
           )
           .await?;
         if !(200..300).contains(&st) {
-          return Err(format!("Muse 分片上传「{}」返回 HTTP {st}", att.name));
+          return Err(format!("Muse chunked upload "{}" returned HTTP {st}", att.name));
         }
       }
     }
@@ -1441,7 +1441,7 @@ async fn connect_muse_noise(
       url::Url::parse(DEFAULT_MUSE_NOISE_WS).unwrap()
     };
     let Some(ws_host) = ws_url.host_str().map(ToString::to_string) else {
-      last_ws_err = Some("Muse 网关地址缺少主机名".to_string());
+      last_ws_err = Some("Muse gateway address is missing a hostname".to_string());
       continue;
     };
     let ws_port = ws_url.port_or_known_default().unwrap_or(443);
@@ -1459,7 +1459,7 @@ async fn connect_muse_noise(
     let tcp_stream = match crate::proxy_bridge::connect_proxied_tcp(proxy_url, &ws_host, ws_port).await {
       Ok(s) => s,
       Err(e) => {
-        last_ws_err = Some(format!("Muse Noise 代理隧道建立失败: {e}"));
+        last_ws_err = Some(format!("Failed to establish Muse Noise proxy tunnel: {e}"));
         continue;
       }
     };
@@ -1475,46 +1475,46 @@ async fn connect_muse_noise(
         break;
       }
       Ok(Err(e)) => {
-        last_ws_err = Some(format!("Muse Noise WS 连接失败: {e}"));
+        last_ws_err = Some(format!("Muse Noise WS connection failed: {e}"));
       }
       Err(_) => {
-        last_ws_err = Some("Muse Noise WS 连接超时".to_string());
+        last_ws_err = Some("Muse Noise WS connection timed out".to_string());
       }
     }
   }
 
   let Some(mut ws) = connected_ws else {
     return ProtocolOutcome::FallbackWebView(
-      last_ws_err.unwrap_or_else(|| "Muse Noise WS 连接失败".to_string()),
+      last_ws_err.unwrap_or_else(|| "Muse Noise WS connection failed".to_string()),
     );
   };
 
   let builder = snow::Builder::new(NOISE_PATTERN.parse().unwrap());
   let keypair = match builder.generate_keypair() {
     Ok(kp) => kp,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Noise 密钥生成失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Failed to generate Noise key: {e}")),
   };
   let mut hs = match builder.local_private_key(&keypair.private).build_initiator() {
     Ok(h) => h,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Noise 初始化失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Noise initialization failed: {e}")),
   };
 
   let mut buf = vec![0u8; 65535];
   let len1 = match hs.write_message(&[], &mut buf) {
     Ok(n) => n,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Noise Msg1 失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Noise Msg1 failed: {e}")),
   };
   if ws.send(Message::Binary(buf[..len1].to_vec().into())).await.is_err() {
-    return ProtocolOutcome::FallbackWebView("Muse Noise Msg1 发送失败".to_string());
+    return ProtocolOutcome::FallbackWebView("Failed to send Muse Noise Msg1".to_string());
   }
 
   let msg2 = match tokio::time::timeout(Duration::from_secs(10), ws.next()).await {
     Ok(Some(Ok(Message::Binary(b)))) => b,
-    _ => return ProtocolOutcome::FallbackWebView("Muse Noise Msg2 读取失败".to_string()),
+    _ => return ProtocolOutcome::FallbackWebView("Failed to read Muse Noise Msg2".to_string()),
   };
   let len2 = match hs.read_message(&msg2, &mut buf) {
     Ok(n) => n,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Noise Msg2 解密失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Failed to decrypt Noise Msg2: {e}")),
   };
   let payload2 = &buf[..len2];
   if payload2.windows(12).any(|w| w == b"confidential") {
@@ -1523,15 +1523,15 @@ async fn connect_muse_noise(
 
   let len3 = match hs.write_message(&[], &mut buf) {
     Ok(n) => n,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Noise Msg3 失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Noise Msg3 failed: {e}")),
   };
   if ws.send(Message::Binary(buf[..len3].to_vec().into())).await.is_err() {
-    return ProtocolOutcome::FallbackWebView("Muse Noise Msg3 发送失败".to_string());
+    return ProtocolOutcome::FallbackWebView("Failed to send Muse Noise Msg3".to_string());
   }
 
   let transport = match hs.into_stateless_transport_mode() {
     Ok(t) => t,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Noise 切换传输态失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Failed to switch Noise transport state: {e}")),
   };
 
   ProtocolOutcome::Ok(MuseNoiseConn {
@@ -2087,7 +2087,7 @@ async fn stream_muse_reply(
       thread_url: None,
     })
   } else {
-    ProtocolOutcome::FallbackWebView("Muse Noise 暂未收到完整回复，切换 WebView 兜底".to_string())
+    ProtocolOutcome::FallbackWebView("Muse Noise has not received a complete reply yet, switching to WebView fallback".to_string())
   }
 }
 
@@ -2099,7 +2099,7 @@ pub async fn send_and_stream_reply(
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> ProtocolOutcome<ProtocolReply> {
   if cookie_header.trim().is_empty() {
-    return ProtocolOutcome::NeedsAuth("缺少 Muse 登录 Cookie".to_string());
+    return ProtocolOutcome::NeedsAuth("Missing Muse login cookie".to_string());
   }
   let client = match build_protocol_http_client(proxy_url, 30) {
     Ok(c) => c,
@@ -2118,7 +2118,7 @@ pub async fn send_and_stream_reply(
     .send_request_with_id(1, SERVICE_DAEMON, "POST", "/chat/subscribe", sub_body.as_bytes())
     .await
   {
-    return ProtocolOutcome::FallbackWebView(format!("Muse chat.subscribe 发送失败: {e}"));
+    return ProtocolOutcome::FallbackWebView(format!("Failed to send Muse chat.subscribe: {e}"));
   }
 
   let mut items = if attachments.is_empty() {
@@ -2145,7 +2145,7 @@ pub async fn send_and_stream_reply(
     .send_request_with_id(stream_sid, SERVICE_DAEMON, "POST", "/chat/stream", chat_body.as_bytes())
     .await
   {
-    return ProtocolOutcome::FallbackWebView(format!("Muse chat.stream 发送失败: {e}"));
+    return ProtocolOutcome::FallbackWebView(format!("Failed to send Muse chat.stream: {e}"));
   }
 
   stream_muse_reply(&mut conn, &client, cookie_header, progress_tx, HashSet::new()).await
@@ -2161,11 +2161,11 @@ pub async fn resolve_approval_and_resume(
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> ProtocolOutcome<ProtocolReply> {
   if cookie_header.trim().is_empty() {
-    return ProtocolOutcome::NeedsAuth("缺少 Muse 登录 Cookie".to_string());
+    return ProtocolOutcome::NeedsAuth("Missing Muse login cookie".to_string());
   }
   let clean_aid = approval_id.trim();
   if clean_aid.is_empty() {
-    return ProtocolOutcome::FallbackWebView("Muse 审批缺少 approval_id".to_string());
+    return ProtocolOutcome::FallbackWebView("Muse approval is missing approval_id".to_string());
   }
   if clean_aid.contains('/')
     || clean_aid.contains('?')
@@ -2173,7 +2173,7 @@ pub async fn resolve_approval_and_resume(
     || clean_aid.contains('\\')
     || clean_aid.contains("..")
   {
-    return ProtocolOutcome::FallbackWebView("Muse 审批 ID 格式无效".to_string());
+    return ProtocolOutcome::FallbackWebView("Muse approval ID format is invalid".to_string());
   }
   let client = match build_protocol_http_client(proxy_url, 25) {
     Ok(c) => c,
@@ -2192,7 +2192,7 @@ pub async fn resolve_approval_and_resume(
     .send_request_with_id(1, SERVICE_DAEMON, "POST", "/chat/subscribe", sub_body.as_bytes())
     .await
   {
-    return ProtocolOutcome::FallbackWebView(format!("Muse chat.subscribe 发送失败: {e}"));
+    return ProtocolOutcome::FallbackWebView(format!("Failed to send Muse chat.subscribe: {e}"));
   }
   conn.await_subscribe_ack(Duration::from_secs(2)).await;
 
@@ -2231,13 +2231,13 @@ pub async fn resolve_approval_and_resume(
     .await
   {
     Ok(r) => r,
-    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Muse 提交审批失败: {e}")),
+    Err(e) => return ProtocolOutcome::FallbackWebView(format!("Failed to submit Muse approval: {e}")),
   };
   if status == 401 || status == 403 {
-    return ProtocolOutcome::NeedsAuth("Muse 登录已过期".to_string());
+    return ProtocolOutcome::NeedsAuth("Muse login has expired".to_string());
   }
   if !(200..300).contains(&status) {
-    return ProtocolOutcome::FallbackWebView(format!("Muse 审批提交返回 HTTP {status}: {resp_val}"));
+    return ProtocolOutcome::FallbackWebView(format!("Muse approval submission returned HTTP {status}: {resp_val}"));
   }
 
   let mut ignored_ids = HashSet::new();
