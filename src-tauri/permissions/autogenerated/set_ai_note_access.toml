@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-ai-note-access"
+description = "Enables the set_ai_note_access command without any pre-configured scope."
+commands.allow = ["set_ai_note_access"]
+
+[[permission]]
+identifier = "deny-set-ai-note-access"
+description = "Denies the set_ai_note_access command without any pre-configured scope."
+commands.deny = ["set_ai_note_access"]

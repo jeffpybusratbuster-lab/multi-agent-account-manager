@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-self-hosted-sync-pull-events-now"
+description = "Enables the self_hosted_sync_pull_events_now command without any pre-configured scope."
+commands.allow = ["self_hosted_sync_pull_events_now"]
+
+[[permission]]
+identifier = "deny-self-hosted-sync-pull-events-now"
+description = "Denies the self_hosted_sync_pull_events_now command without any pre-configured scope."
+commands.deny = ["self_hosted_sync_pull_events_now"]

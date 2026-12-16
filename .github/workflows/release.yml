@@ -47,10 +47,54 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Check optional private extension overlay
+        id: pro_overlay
+        env:
+          PRO_REPO_DEPLOY_KEY: ${{ secrets.PRO_REPO_DEPLOY_KEY }}
+          PRO_REPO_TOKEN: ${{ secrets.PRO_REPO_TOKEN }}
+          PRO_REPO: ${{ secrets.PRO_REPO }}
+        shell: bash
+        run: |
+          if [ -n "$PRO_REPO" ] && [ -n "$PRO_REPO_DEPLOY_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth=ssh" >> "$GITHUB_OUTPUT"
+          elif [ -n "$PRO_REPO" ] && [ -n "$PRO_REPO_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth=token" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "auth=none" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout private extension overlay (SSH)
+        if: steps.pro_overlay.outputs.auth == 'ssh'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.PRO_REPO }}
+          ssh-key: ${{ secrets.PRO_REPO_DEPLOY_KEY }}
+          path: .pro-overlay
+          persist-credentials: false
+      - name: Checkout private extension overlay (Token)
+        if: steps.pro_overlay.outputs.auth == 'token'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.PRO_REPO }}
+          token: ${{ secrets.PRO_REPO_TOKEN }}
+          path: .pro-overlay
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
+      - name: Apply private extension overlay
+        if: steps.pro_overlay.outputs.enabled == 'true'
+        shell: bash
+        run: node .pro-overlay/scripts/apply-pro.mjs
+      - name: Setup Go for social-bridge
+        if: steps.pro_overlay.outputs.enabled == 'true'
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: .pro-overlay/social-bridge/go.mod
+          cache-dependency-path: .pro-overlay/social-bridge/go.sum
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.targets }}
@@ -60,7 +104,14 @@ jobs:
       - run: npm ci
       - name: Fetch sing-box sidecar binaries
         run: node scripts/fetch-sing-box.mjs --targets ${{ matrix.targets }}
-      - run: npm run tauri -- build ${{ matrix.build }} --config src-tauri/tauri.desktop.conf.json --ci
+      - name: Build social-bridge sidecar binaries
+        if: steps.pro_overlay.outputs.enabled == 'true'
+        run: node .pro-overlay/scripts/build-social-bridge.mjs --targets ${{ matrix.targets }} --out-dir src-tauri/binaries
+      - env:
+          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
+          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
+        run: npm run tauri -- build ${{ matrix.build }} --config ${{ steps.pro_overlay.outputs.enabled == 'true' && 'src-tauri/tauri.desktop.pro.conf.json' || 'src-tauri/tauri.desktop.conf.json' }} --ci
       - name: Pack macOS DMG and update archive
         if: matrix.name == 'macOS'
         run: |
@@ -107,23 +158,65 @@ jobs:
     timeout-minutes: 70
     env:
       NDK_VERSION: 28.2.13676358
-      BUILD_TOOLS: 37.0.0
+      BUILD_TOOLS: 36.0.0
       APK_VARIANT: ${{ github.ref_type == 'tag' && 'release' || inputs.android_variant }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Check optional private extension overlay
+        id: pro_overlay
+        env:
+          PRO_REPO_DEPLOY_KEY: ${{ secrets.PRO_REPO_DEPLOY_KEY }}
+          PRO_REPO_TOKEN: ${{ secrets.PRO_REPO_TOKEN }}
+          PRO_REPO: ${{ secrets.PRO_REPO }}
+        shell: bash
+        run: |
+          if [ -n "$PRO_REPO" ] && [ -n "$PRO_REPO_DEPLOY_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth=ssh" >> "$GITHUB_OUTPUT"
+          elif [ -n "$PRO_REPO" ] && [ -n "$PRO_REPO_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth=token" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "auth=none" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout private extension overlay (SSH)
+        if: steps.pro_overlay.outputs.auth == 'ssh'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.PRO_REPO }}
+          ssh-key: ${{ secrets.PRO_REPO_DEPLOY_KEY }}
+          path: .pro-overlay
+          persist-credentials: false
+      - name: Checkout private extension overlay (Token)
+        if: steps.pro_overlay.outputs.auth == 'token'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.PRO_REPO }}
+          token: ${{ secrets.PRO_REPO_TOKEN }}
+          path: .pro-overlay
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
+      - name: Apply private extension overlay
+        if: steps.pro_overlay.outputs.enabled == 'true'
+        shell: bash
+        run: node .pro-overlay/scripts/apply-pro.mjs
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: src-tauri/mobile-sing-box/go.sum
       - name: Install Android SDK and NDK
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.0" "build-tools;$BUILD_TOOLS" "ndk;$NDK_VERSION"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;$BUILD_TOOLS" "ndk;$NDK_VERSION"
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -133,8 +226,22 @@ jobs:
           workspaces: ./src-tauri -> target
       - run: npm ci
       - run: npm run tauri -- android init --ci --skip-targets-install
+      - name: Pin Android compileSdk/targetSdk to 36
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("src-tauri/gen/android/app/build.gradle.kts")
+          txt = p.read_text(encoding="utf-8")
+          txt = re.sub(r"\bcompileSdk\s*=\s*\d+", "compileSdk = 36", txt)
+          txt = re.sub(r"\btargetSdk\s*=\s*\d+", "targetSdk = 36", txt)
+          p.write_text(txt, encoding="utf-8")
+          PY
       - name: Build test APK
         if: env.APK_VARIANT == 'debug'
+        env:
+          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
+          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
         run: |
           ok=0
           for attempt in 1 2 3; do
@@ -151,6 +258,10 @@ jobs:
           cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk "$RUNNER_TEMP/account-manager-debug.apk"
       - name: Build release APK
         if: env.APK_VARIANT == 'release'
+        env:
+          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
+          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
         run: |
           ok=0
           for attempt in 1 2 3; do
@@ -175,15 +286,33 @@ jobs:
           umask 077
           : "${ANDROID_KEYSTORE_BASE64:?Missing release keystore}"
           keystore="$RUNNER_TEMP/android-release.keystore"
-          trap 'rm -f "$keystore"' EXIT
+          aligned="$RUNNER_TEMP/account-manager-aligned.apk"
+          trap 'rm -f "$keystore" "$aligned"' EXIT
           printf %s "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          unsigned=$(find src-tauri/gen/android/app/build/outputs/apk/universal/release -maxdepth 1 -name '*-unsigned.apk' | head -n 1)
+          : "${unsigned:?Missing unsigned APK}"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign" -P 16 -f 4 "$unsigned" "$aligned"
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" sign \
             --ks "$keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
             --out "$RUNNER_TEMP/account-manager-release.apk" \
-            src-tauri/gen/android/app/build/outputs/apk/universal/release/*-unsigned.apk
+            "$aligned"
       - name: Verify APK signature
-        run: '"$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP"/account-manager-*.apk'
+        run: |
+          apk=$(find "$RUNNER_TEMP" -maxdepth 1 -name 'account-manager-*.apk' | head -n 1)
+          : "${apk:?Missing built APK}"
+          if [ "$APK_VARIANT" = "release" ]; then
+            verify_out=$("$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --min-sdk-version 23 --verbose "$apk")
+            echo "$verify_out"
+            echo "$verify_out" | grep -q "Verified using v1 scheme (JAR signing): true"
+            echo "$verify_out" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+            echo "$verify_out" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+          else
+            "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --verbose "$apk"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: android-universal-${{ env.APK_VARIANT }}
@@ -201,10 +330,52 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Check optional private extension overlay
+        id: pro_overlay
+        env:
+          PRO_REPO_DEPLOY_KEY: ${{ secrets.PRO_REPO_DEPLOY_KEY }}
+          PRO_REPO_TOKEN: ${{ secrets.PRO_REPO_TOKEN }}
+          PRO_REPO: ${{ secrets.PRO_REPO }}
+        shell: bash
+        run: |
+          if [ -n "$PRO_REPO" ] && [ -n "$PRO_REPO_DEPLOY_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth=ssh" >> "$GITHUB_OUTPUT"
+          elif [ -n "$PRO_REPO" ] && [ -n "$PRO_REPO_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth=token" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "auth=none" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout private extension overlay (SSH)
+        if: steps.pro_overlay.outputs.auth == 'ssh'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.PRO_REPO }}
+          ssh-key: ${{ secrets.PRO_REPO_DEPLOY_KEY }}
+          path: .pro-overlay
+          persist-credentials: false
+      - name: Checkout private extension overlay (Token)
+        if: steps.pro_overlay.outputs.auth == 'token'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.PRO_REPO }}
+          token: ${{ secrets.PRO_REPO_TOKEN }}
+          path: .pro-overlay
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
+      - name: Apply private extension overlay
+        if: steps.pro_overlay.outputs.enabled == 'true'
+        shell: bash
+        run: node .pro-overlay/scripts/apply-pro.mjs
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: src-tauri/mobile-sing-box/go.sum
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
@@ -218,6 +389,10 @@ jobs:
           done
       - run: npm ci
       - name: Build unsigned iOS IPA
+        env:
+          DIEHAO_SERVER_URL: ${{ secrets.DIEHAO_SERVER_URL }}
+          DIEHAO_PRO_PUBLIC_KEY_B64: ${{ secrets.DIEHAO_PRO_PUBLIC_KEY_B64 }}
+          MAAM_RELAY_URL: ${{ secrets.MAAM_RELAY_URL }}
         run: bash scripts/build-ios-ipa.sh
       - uses: actions/upload-artifact@v7
         with:
@@ -274,6 +449,13 @@ jobs:
           cp "$win_exe" "$pub_dir/account-manager-windows-x64-setup.exe"
           cp "$android_apk" "$pub_dir/account-manager-android-universal-release.apk"
           cp "$ios_ipa" "$pub_dir/account-manager-ios-unsigned.ipa"
+
+          if [ ! -f browser-extension/manifest.json ]; then
+            echo "Missing browser-extension/manifest.json" >&2
+            exit 1
+          fi
+          zip -r "$pub_dir/account-manager-browser-extension.zip" browser-extension \
+            -x '*.DS_Store' '*__MACOSX*' '*.map'
 
           cfg_version=$(jq -r '.version' src-tauri/tauri.conf.json)
           if [ "${{ github.ref_type }}" = "tag" ]; then
@@ -366,6 +548,7 @@ jobs:
             "$pub_dir/account-manager-windows-x64-setup.exe"
             "$pub_dir/account-manager-android-universal-release.apk"
             "$pub_dir/account-manager-ios-unsigned.ipa"
+            "$pub_dir/account-manager-browser-extension.zip"
             "$pub_dir/latest.json"
           )
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then

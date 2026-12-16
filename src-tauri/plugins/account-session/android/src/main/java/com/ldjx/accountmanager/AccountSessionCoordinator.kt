@@ -20,6 +20,7 @@ data class AndroidAccountSessionSpec(
     val switchSeq: Long,
     val viewInstanceId: Long,
     val isColdStart: Boolean,
+    val desktopBridgeScript: String? = null,
 )
 
 object AccountSessionCoordinator {
@@ -79,6 +80,16 @@ object AccountSessionCoordinator {
     fun currentActiveSpec(): AndroidAccountSessionSpec? {
         synchronized(lock) {
             return activeSpec
+        }
+    }
+
+    fun currentActivityIfMatching(switchSeq: Long): AccountWebActivity? {
+        synchronized(lock) {
+            val cur = activeSpec
+            if (cur == null || latestSwitchSeq != switchSeq || cur.switchSeq != switchSeq) {
+                return null
+            }
+            return activityRef?.get()
         }
     }
 
@@ -319,6 +330,28 @@ object AccountSessionCoordinator {
             put("uuid", spec.uuid)
             put("switchSeq", spec.switchSeq)
             put("viewInstanceId", spec.viewInstanceId)
+        }
+        ch.send(obj)
+    }
+
+    fun emitDesktopActionRequested(
+        spec: AndroidAccountSessionSpec,
+        requestId: String,
+        rawJson: String,
+        approvedByUser: Boolean,
+    ) {
+        val ch = synchronized(lock) {
+            if (!isCurrent(spec.switchSeq, spec.viewInstanceId)) return
+            eventChannel
+        } ?: return
+
+        val obj = JSObject().apply {
+            put("kind", "desktopActionRequested")
+            put("switchSeq", spec.switchSeq)
+            put("viewInstanceId", spec.viewInstanceId)
+            put("requestId", requestId)
+            put("rawJson", rawJson)
+            put("approvedByUser", approvedByUser)
         }
         ch.send(obj)
     }

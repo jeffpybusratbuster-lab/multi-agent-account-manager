@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resolve-ai-note-action"
+description = "Enables the resolve_ai_note_action command without any pre-configured scope."
+commands.allow = ["resolve_ai_note_action"]
+
+[[permission]]
+identifier = "deny-resolve-ai-note-action"
+description = "Denies the resolve_ai_note_action command without any pre-configured scope."
+commands.deny = ["resolve_ai_note_action"]

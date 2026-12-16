@@ -49,6 +49,7 @@ class QrScannerActivity : AppCompatActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AccountSessionLanguage.init(this)
         super.onCreate(savedInstanceState)
 
         val root = FrameLayout(this).apply {

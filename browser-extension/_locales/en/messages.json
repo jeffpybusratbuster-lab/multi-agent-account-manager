@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Diehao Browser Companion"
+  },
+  "extDesc": {
+    "message": "Connect to local Diehao Desktop so Muse, Hark, Cue, Dot, Xiaodou and custom models can safely read pages and automate Chrome."
+  },
+  "actionTitle": {
+    "message": "Open Diehao Side Panel"
+  }
+}

@@ -1,8 +1,9 @@
 [package]
 name = "multi-agent-account-manager"
-version = "0.5.0"
+version = "2.13.0"
 edition = "2021"
 rust-version = "1.85"
+homepage = "https://diehao.ldjx7.qzz.io"
 
 [lib]
 name = "multi_agent_account_manager_lib"
@@ -16,11 +17,13 @@ tauri = { version = "=2.12.6", features = [] }
 tauri-plugin-account-session = { path = "plugins/account-session" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+rusqlite = { version = "0.32.1", features = ["bundled"] }
 serde_yaml = "0.9"
 tokio = { version = "1", features = ["sync", "rt", "macros", "time", "net", "io-util"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
+ed25519-dalek = { version = "2", default-features = false, features = ["fast"] }
 aes-gcm = "0.10"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 hmac = "0.12"
@@ -30,30 +33,42 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 if-addrs = "0.13"
 snow = "0.9"
 futures-util = "0.3"
+hyper-util = { version = "0.1", features = ["client-proxy-system"] }
 tauri-plugin-notification = "2.8.1"
+zip = { version = ">=2.2, <2.3", default-features = false, features = ["deflate"] }
+quick-xml = "0.37"
+calamine = { version = "0.26", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri = { version = "=2.12.6", features = ["unstable", "tray-icon", "image-png"] }
+tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2.3.2"
+tauri-plugin-single-instance = "2"
 open = "5"
+xcap = "0.8"
+enigo = "0.6"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "system-proxy", "json", "query", "gzip", "deflate"] }
+native-tls = "0.2"
+tokio-native-tls = "0.3"
 tokio-tungstenite = { version = "0.26", features = ["native-tls"] }
+arboard = { version = "3.6.1", default-features = false, features = ["image-data"] }
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy", "json", "query", "gzip", "deflate"] }
-tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
-
-[target.'cfg(target_os = "android")'.dependencies]
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 webpki-roots = "1"
 
-[target.'cfg(any(target_os = "macos", windows))'.dependencies]
-arboard = { version = "3.6.1", default-features = false }
+[target.'cfg(target_os = "android")'.dependencies]
+libloading = "=0.7.4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSDictionary", "NSError", "NSHTTPCookie", "NSString", "NSUUID", "block2"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSDictionary", "NSError", "NSGeometry", "NSHTTPCookie", "NSString", "NSUUID", "block2"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSView", "NSResponder"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["objc2-app-kit", "WKHTTPCookieStore", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "block2"] }
 

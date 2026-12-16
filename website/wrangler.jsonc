@@ -1,0 +1,11 @@
+{
+  "name": "diehao-website",
+  "compatibility_date": "2026-12-01",
+  "routes": [
+    { "pattern": "diehao.ldjx7.qzz.io", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./",
+    "not_found_handling": "404-page"
+  }
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-poll-wechat-ilink-qr-login"
+description = "Enables the poll_wechat_ilink_qr_login command without any pre-configured scope."
+commands.allow = ["poll_wechat_ilink_qr_login"]
+
+[[permission]]
+identifier = "deny-poll-wechat-ilink-qr-login"
+description = "Denies the poll_wechat_ilink_qr_login command without any pre-configured scope."
+commands.deny = ["poll_wechat_ilink_qr_login"]

@@ -73,7 +73,7 @@ impl ProviderId {
   }
 
   pub fn is_builtin(&self) -> bool {
-    self.is_muse() || self.is_hark() || self.is_cue() || self.is_xiaodou() || self.is_dot()
+    matches!(self.as_str(), "muse" | "hark" | "cue" | "xiaodou" | "dot" | "instinct" | "grok")
   }
 
   pub fn is_custom(&self) -> bool {
@@ -82,22 +82,16 @@ impl ProviderId {
 
   pub fn parse(value: &str) -> Option<Self> {
     let clean = value.trim().to_ascii_lowercase();
-    if clean == "muse"
-      || clean == "hark"
-      || clean == "cue"
-      || clean == "xiaodou"
-      || clean == "dot"
-      || clean == "api"
-      || clean == "cli"
-    {
-      Some(Self(clean))
-    } else if let Some(suffix) = clean.strip_prefix("custom-") {
+    let id = Self(clean);
+    if id.is_builtin() || id.is_external() {
+      Some(id)
+    } else if let Some(suffix) = id.as_str().strip_prefix("custom-") {
       if (2..=40).contains(&suffix.len())
         && suffix
           .bytes()
           .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
       {
-        Some(Self(clean))
+        Some(id)
       } else {
         None
       }
@@ -129,6 +123,37 @@ pub struct ProviderSpec {
   pub allowed_hosts: Vec<String>,
 }
 
+impl ProviderSpec {
+  pub fn cookie_hosts(&self) -> Vec<String> {
+    let mut hosts = self.allowed_hosts.clone();
+    if Url::parse(&self.info.entry_url).is_ok_and(|url| url.host_str() == Some("gemini.google.com"))
+      && !hosts.iter().any(|host| host == "google.com")
+    {
+      hosts.push("google.com".to_string());
+    }
+    hosts
+  }
+}
+
+fn builtin_web_provider(id: &str, name: &str, entry: &str, allowed_hosts: &[&str]) -> ProviderSpec {
+  let entry_url = Url::parse(entry).expect("valid built-in provider entry");
+  ProviderSpec {
+    info: ProviderInfo {
+      id: ProviderId(id.to_string()),
+      name: name.to_string(),
+      short_name: name.to_string(),
+      enabled: true,
+      status_text: "Web isolation".to_string(),
+      entry_url: entry.to_string(),
+      homepage_url: entry.to_string(),
+      callback_origins: vec![entry_url.origin().ascii_serialization()],
+      verified_methods: vec!["cookie".to_string()],
+      is_custom: false,
+    },
+    allowed_hosts: allowed_hosts.iter().map(ToString::to_string).collect(),
+  }
+}
+
 pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
   vec![
     ProviderSpec {
@@ -150,6 +175,7 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
       allowed_hosts: vec![
         "muse.ai".to_string(),
         "metaaivm.com".to_string(),
+        "hatch.ai".to_string(),
         "meta.com".to_string(),
         "meta.ai".to_string(),
         "metaaiusercontent.com".to_string(),
@@ -165,6 +191,16 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
         "idmsa.apple.com".to_string(),
       ],
     },
+    builtin_web_provider("instinct", "Instinct", "https://app.instinct.com/", &["instinct.com"]),
+    builtin_web_provider(
+      "grok",
+      "Grok Bot",
+      "https://x.com/i/chat",
+      &[
+        "x.com", "twitter.com", "grok.com", "x.ai", "cursor.com", "accounts.google.com",
+        "appleid.apple.com", "idmsa.apple.com", "github.com",
+      ],
+    ),
     ProviderSpec {
       info: ProviderInfo {
         id: ProviderId::hark(),
@@ -395,7 +431,7 @@ pub fn host_matches(host: &str, domain: &str) -> bool {
   host.to_ascii_lowercase().ends_with(&suffix)
 }
 
-const EMBEDDED_WIDGET_HOSTS: &[&str] = &[
+pub(crate) const EMBEDDED_WIDGET_HOSTS: &[&str] = &[
   "challenges.cloudflare.com",
   "turnstile.cloudflare.com",
   "hcaptcha.com",

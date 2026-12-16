@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-local-attachment-files"
+description = "Enables the pick_local_attachment_files command without any pre-configured scope."
+commands.allow = ["pick_local_attachment_files"]
+
+[[permission]]
+identifier = "deny-pick-local-attachment-files"
+description = "Denies the pick_local_attachment_files command without any pre-configured scope."
+commands.deny = ["pick_local_attachment_files"]

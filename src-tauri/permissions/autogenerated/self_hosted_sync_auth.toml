@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-self-hosted-sync-auth"
+description = "Enables the self_hosted_sync_auth command without any pre-configured scope."
+commands.allow = ["self_hosted_sync_auth"]
+
+[[permission]]
+identifier = "deny-self-hosted-sync-auth"
+description = "Denies the self_hosted_sync_auth command without any pre-configured scope."
+commands.deny = ["self_hosted_sync_auth"]

@@ -1,0 +1,26 @@
+name = "diehao-sync-server"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+# 可按需绑定自定义域名（推荐）：
+# routes = [
+#   { pattern = "sync.example.com", custom_domain = true }
+# ]
+
+[vars]
+# 注册模式：
+# - first_only: 首个账号注册后自动关闭公开注册（单人自用推荐）
+# - true: 开放注册（可配合 INVITE_CODE 限制）
+# - false: 完全禁止注册
+ALLOW_REGISTER = "first_only"
+MAX_SNAPSHOT_BYTES = "16777216"
+MAX_BLOB_BYTES = "20971520"
+# 建议用 `npx wrangler secret put INVITE_CODE` 设置邀请码（当 ALLOW_REGISTER = "true" 时生效）
+
+[[durable_objects.bindings]]
+name = "SYNC_HUB"
+class_name = "SyncHubDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SyncHubDO"]

@@ -1,0 +1,17 @@
+services:
+  diehao-sync:
+    image: ghcr.io/ldjx7/diehao-sync-server:latest
+    # build: .
+    container_name: diehao-sync-server
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      BIND_ADDR: "0.0.0.0:8787"
+      DATA_DIR: "/data"
+      ALLOW_REGISTER: "${ALLOW_REGISTER:-first_only}"
+      INVITE_CODE: "${INVITE_CODE:-}"
+      MAX_SNAPSHOT_BYTES: "${MAX_SNAPSHOT_BYTES:-16777216}"
+      MAX_BLOB_BYTES: "${MAX_BLOB_BYTES:-20971520}"
+    volumes:
+      - ./data:/data

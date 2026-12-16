@@ -1,6 +1,6 @@
 use crate::protocol_client::{
   build_protocol_http_client, extract_markdown_media, fetch_media_as_data_url, ProtocolOutcome,
-  ProtocolReply,
+  ProtocolReply, SubmissionCheckpoint,
 };
 use crate::storage::{GroupMediaAttachment, QuotaDetail};
 use futures_util::{SinkExt, StreamExt};
@@ -1177,49 +1177,85 @@ pub(crate) fn parse_socketio_event_payload(text: &str) -> Option<(&str, Value)> 
 
 type CueWsStream = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
+fn cue_should_send_cookie(target_url: &str) -> bool {
+  crate::protocol_client::is_provider_first_party_media_url(&crate::providers::ProviderId::cue(), target_url)
+}
+
+fn classify_cue_attachment_kind(
+  url: &str,
+  mime: Option<&str>,
+  name: Option<&str>,
+) -> &'static str {
+  let classified = crate::protocol_client::classify_media_kind(url, mime, name);
+  if classified != "file" {
+    return classified;
+  }
+  let has_non_image_mime = mime
+    .map(str::trim)
+    .filter(|s| !s.is_empty())
+    .is_some_and(|m| !m.to_ascii_lowercase().starts_with("image/"));
+  let path_low = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
+  let name_low = name.unwrap_or("").trim().to_ascii_lowercase();
+  let has_known_non_image_ext = [
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".csv",
+    ".json", ".zip", ".tar", ".gz", ".tgz", ".7z", ".rar",
+  ]
+  .iter()
+  .any(|ext| path_low.ends_with(ext) || name_low.ends_with(ext));
+  if has_non_image_mime || has_known_non_image_ext {
+    "file"
+  } else {
+    "image"
+  }
+}
+
 pub async fn convert_attachments_to_media(
-  client: &reqwest::Client,
+  proxy_url: Option<&url::Url>,
   cookie_header: &str,
   text: &str,
   attachments: Vec<(String, Option<String>, Option<String>)>,
 ) -> Vec<GroupMediaAttachment> {
   let mut media: Vec<GroupMediaAttachment> = Vec::new();
-  for (url, mime, name) in attachments {
-    let lower_mime = mime.as_deref().unwrap_or("").to_ascii_lowercase();
-    let lower_url = url.to_ascii_lowercase();
-    let kind = if lower_mime.starts_with("video/")
-      || lower_url.ends_with(".mp4")
-      || lower_url.ends_with(".webm")
-      || lower_url.ends_with(".mov")
-    {
-      "video"
-    } else if lower_mime.starts_with("audio/")
-      || lower_url.ends_with(".mp3")
-      || lower_url.ends_with(".wav")
-      || lower_url.ends_with(".m4a")
-    {
-      "audio"
-    } else {
-      "image"
-    };
+  for (url, mut mime, name) in attachments {
+    let kind = classify_cue_attachment_kind(&url, mime.as_deref(), name.as_deref());
     let final_url = if kind == "image" {
+      let fetch_cookie = if cue_should_send_cookie(&url) {
+        cookie_header
+      } else {
+        ""
+      };
       fetch_media_as_data_url(
-        client,
-        cookie_header,
+        proxy_url,
+        &crate::providers::ProviderId::cue(),
+        fetch_cookie,
         &url,
         mime.as_deref().unwrap_or("image/png"),
-        4 * 1024 * 1024,
+        12 * 1024 * 1024,
       )
       .await
       .unwrap_or_else(|| url.clone())
     } else {
       url.clone()
     };
+    if mime.is_none() {
+      if let Some(rest) = final_url.strip_prefix("data:") {
+        if let Some((ct, _)) = rest.split_once(";base64,") {
+          let ct = ct.trim();
+          if !ct.is_empty() {
+            mime = Some(ct.to_string());
+          }
+        }
+      }
+    }
     media.push(GroupMediaAttachment {
       kind: kind.to_string(),
       url: final_url,
       mime_type: mime,
       name,
+      local_path: None,
+      text_preview: None,
+      size_bytes: None,
+      sync_blob_sha256: None,
     });
   }
   for item in extract_markdown_media(text) {
@@ -1387,6 +1423,7 @@ pub async fn send_and_stream_reply(
     bound_thread_url,
     None,
     progress_tx,
+    None,
   )
   .await
   {
@@ -1413,6 +1450,7 @@ pub async fn send_and_stream_reply_with_meta(
   bound_thread_url: Option<&str>,
   last_remote_event_id: Option<&str>,
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+  checkpoint: Option<SubmissionCheckpoint<'_, bool>>,
 ) -> ProtocolOutcome<CueSendResult> {
   if cookie_header.trim().is_empty() {
     return ProtocolOutcome::NeedsAuth("Missing Cue login cookie".to_string());
@@ -1470,6 +1508,11 @@ pub async fn send_and_stream_reply_with_meta(
       "content": prompt
     }
   ]);
+  if let Some(checkpoint) = checkpoint {
+    if let Err(error) = checkpoint(true).await {
+      return ProtocolOutcome::FallbackWebView(error);
+    }
+  }
   if ws
     .send(Message::Text(format!("42{user_msg_pkt}").into()))
     .await
@@ -1575,7 +1618,7 @@ pub async fn send_and_stream_reply_with_meta(
 
   let last_event_id = acc.last_event_id.clone();
   let assistant_remote_id = acc.assistant_msg_ids.last().cloned();
-  let media = convert_attachments_to_media(&client, cookie_header, &text, acc.attachments).await;
+  let media = convert_attachments_to_media(proxy_url, cookie_header, &text, acc.attachments).await;
 
   ProtocolOutcome::Ok(CueSendResult {
     reply: ProtocolReply {
@@ -2147,5 +2190,26 @@ mod tests {
     });
     assert!(acc.push_frame(&delta, "s1"));
     assert_eq!(acc.combined_text(), "新角色当前回复");
+  }
+
+  #[test]
+  fn cue_cookie_origin_and_attachment_kind_classification() {
+    assert!(cue_should_send_cookie("https://api.manus.im/files/img.png"));
+    assert!(cue_should_send_cookie("https://cue.im/assets/a.png"));
+    assert!(cue_should_send_cookie("https://files.cue.ai/a.png"));
+    assert!(!cue_should_send_cookie("https://s3.amazonaws.com/bucket/a.png?X-Amz-Signature=123"));
+
+    assert_eq!(
+      classify_cue_attachment_kind("https://cdn.example.com/signed-blob-no-ext", None, None),
+      "image"
+    );
+    assert_eq!(
+      classify_cue_attachment_kind("https://cdn.example.com/report.pdf", Some("application/pdf"), Some("report.pdf")),
+      "document"
+    );
+    assert_eq!(
+      classify_cue_attachment_kind("https://cdn.example.com/clip.mp4", Some("video/mp4"), Some("clip.mp4")),
+      "video"
+    );
   }
 }

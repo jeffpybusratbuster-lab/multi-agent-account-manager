@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-upsert-note"
+description = "Enables the upsert_note command without any pre-configured scope."
+commands.allow = ["upsert_note"]
+
+[[permission]]
+identifier = "deny-upsert-note"
+description = "Denies the upsert_note command without any pre-configured scope."
+commands.deny = ["upsert_note"]

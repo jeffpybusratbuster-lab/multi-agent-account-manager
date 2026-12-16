@@ -99,6 +99,8 @@ internal object RecentAccountPages : ComponentCallbacks2 {
         pages.keys.filter { it.second == uuid }.forEach { pages.remove(it)?.view?.destroy() }
     }
 
+    fun discardAll() = trim(0)
+
     private fun discardView(view: WebView) {
         val key = pages.entries.firstOrNull { it.value.view === view }?.key ?: return
         pages.remove(key)

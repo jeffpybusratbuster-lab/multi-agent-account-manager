@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rotate-account-proxy-session"
+description = "Enables the rotate_account_proxy_session command without any pre-configured scope."
+commands.allow = ["rotate_account_proxy_session"]
+
+[[permission]]
+identifier = "deny-rotate-account-proxy-session"
+description = "Denies the rotate_account_proxy_session command without any pre-configured scope."
+commands.deny = ["rotate_account_proxy_session"]

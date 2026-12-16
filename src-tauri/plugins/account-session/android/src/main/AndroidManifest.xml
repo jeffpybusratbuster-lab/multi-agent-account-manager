@@ -11,6 +11,13 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application android:networkSecurityConfig="@xml/maam_network_security_config">
+        <provider
+            android:name="com.ldjx.accountmanager.AccountDownloadFileProvider"
+            android:authorities="${applicationId}.downloadprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/maam_download_paths" />
+        </provider>
         <activity
             android:name="com.ldjx.accountmanager.AccountWebActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"

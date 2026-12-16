@@ -1,8 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 
-const SING_BOX_VERSION = "1.11.4";
+const SING_BOX_VERSION = "1.12.24";
 const TARGET_ASSETS = {
   "aarch64-apple-darwin": {
     archive: `sing-box-${SING_BOX_VERSION}-darwin-arm64.tar.gz`,
@@ -51,8 +51,14 @@ async function fetchBinaryForTarget(target, binDir) {
     throw new Error(`Unsupported sing-box target triple: ${target}`);
   }
   const destPath = join(binDir, spec.outName);
-  if (existsSync(destPath) && statSync(destPath).size > 1024 * 1024) {
-    console.log(`[sing-box] already present: ${destPath}`);
+  const stampPath = join(binDir, `.sing-box-version-${target}`);
+  const stampedVersion = existsSync(stampPath) ? readFileSync(stampPath, "utf8").trim() : "";
+  if (
+    existsSync(destPath) &&
+    statSync(destPath).size > 1024 * 1024 &&
+    stampedVersion === SING_BOX_VERSION
+  ) {
+    console.log(`[sing-box] already present (v${SING_BOX_VERSION}): ${destPath}`);
     return;
   }
 
@@ -68,7 +74,6 @@ async function fetchBinaryForTarget(target, binDir) {
   mkdirSync(tmpDir, { recursive: true });
 
   const archivePath = join(tmpDir, spec.archive);
-  const { writeFileSync, copyFileSync } = await import("node:fs");
   writeFileSync(archivePath, bytes);
 
   try {
@@ -98,11 +103,14 @@ async function fetchBinaryForTarget(target, binDir) {
     if (!existsSync(extracted)) {
       throw new Error(`Expected binary not found in archive: ${extracted}`);
     }
-    copyFileSync(extracted, destPath);
+    const stagingPath = `${destPath}.tmp-${process.pid}`;
+    copyFileSync(extracted, stagingPath);
     if (!spec.isZip) {
-      chmodSync(destPath, 0o755);
+      chmodSync(stagingPath, 0o755);
     }
-    console.log(`[sing-box] ready: ${destPath}`);
+    renameSync(stagingPath, destPath);
+    writeFileSync(stampPath, `${SING_BOX_VERSION}\n`, "utf8");
+    console.log(`[sing-box] ready (v${SING_BOX_VERSION}): ${destPath}`);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -122,13 +130,25 @@ async function main() {
   if (process.platform === "darwin") {
     const arm64Bin = join(binDir, "sing-box-aarch64-apple-darwin");
     const x64Bin = join(binDir, "sing-box-x86_64-apple-darwin");
+    const arm64Stamp = join(binDir, ".sing-box-version-aarch64-apple-darwin");
+    const x64Stamp = join(binDir, ".sing-box-version-x86_64-apple-darwin");
     const universalBin = join(binDir, "sing-box-universal-apple-darwin");
-    if (existsSync(arm64Bin) && existsSync(x64Bin)) {
-      execFileSync("lipo", ["-create", "-output", universalBin, arm64Bin, x64Bin], {
+    const arm64Ready =
+      existsSync(arm64Bin) &&
+      existsSync(arm64Stamp) &&
+      readFileSync(arm64Stamp, "utf8").trim() === SING_BOX_VERSION;
+    const x64Ready =
+      existsSync(x64Bin) &&
+      existsSync(x64Stamp) &&
+      readFileSync(x64Stamp, "utf8").trim() === SING_BOX_VERSION;
+    if (arm64Ready && x64Ready) {
+      const universalTmp = `${universalBin}.tmp-${process.pid}`;
+      execFileSync("lipo", ["-create", "-output", universalTmp, arm64Bin, x64Bin], {
         stdio: "inherit",
       });
-      chmodSync(universalBin, 0o755);
-      console.log(`[sing-box] ready: ${universalBin}`);
+      chmodSync(universalTmp, 0o755);
+      renameSync(universalTmp, universalBin);
+      console.log(`[sing-box] ready (v${SING_BOX_VERSION}): ${universalBin}`);
     }
   }
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-im-channel-statuses"
+description = "Enables the get_im_channel_statuses command without any pre-configured scope."
+commands.allow = ["get_im_channel_statuses"]
+
+[[permission]]
+identifier = "deny-get-im-channel-statuses"
+description = "Denies the get_im_channel_statuses command without any pre-configured scope."
+commands.deny = ["get_im_channel_statuses"]

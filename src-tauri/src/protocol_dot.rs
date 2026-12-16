@@ -1,4 +1,4 @@
-use crate::protocol_client::{build_protocol_http_client, ProtocolOutcome, ProtocolReply};
+use crate::protocol_client::{build_protocol_http_client, ProtocolOutcome, ProtocolReply, SubmissionCheckpoint};
 use crate::storage::QuotaDetail;
 use base64::Engine as _;
 use rand::RngCore;
@@ -267,8 +267,15 @@ async fn backend_api_json(
         || first_err.is_request()
         || first_err.is_timeout()
         || first_err.is_body();
+      let is_message_send = method == reqwest::Method::POST
+        && path.starts_with("/messaging/rooms/") && path.ends_with("/messages");
       if is_transport {
         crate::protocol_client::evict_protocol_http_client(proxy_url);
+      }
+      let safe_retry = !is_message_send
+        || first_err.is_connect()
+        || body.as_ref().and_then(|b| b.get("idempotency_token")).is_some();
+      if is_transport && safe_retry {
         if let Ok(fresh_cli) =
           crate::protocol_client::build_fresh_protocol_http_client(proxy_url, 30)
         {
@@ -781,10 +788,108 @@ fn extract_raw_message_text(msg: &Value) -> String {
   pieces.join("\n")
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DotRoomMessage {
+  pub id: String,
+  pub text: String,
+  pub created_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DotFollowupMeta {
+  pub room_id: String,
+  pub sent_msg_id: Option<String>,
+  pub sent_req_id: String,
+  pub dot_member_user_ids: HashSet<String>,
+  pub baseline_msg_ids: HashSet<String>,
+  pub initial_remote_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DotSendResult {
+  pub reply: ProtocolReply,
+  pub followup_meta: Option<DotFollowupMeta>,
+  pub complete: bool,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct RoomReplySnapshot {
   pub text: String,
   pub in_progress: bool,
+  pub messages: Vec<DotRoomMessage>,
+}
+
+fn parse_iso8601_utc_ms(raw: &str) -> Option<u64> {
+  let s = raw.trim();
+  let (date_part, rest) = s.split_once('T')?;
+  let mut dp = date_part.split('-');
+  let y = dp.next()?.parse::<i64>().ok()?;
+  let m = dp.next()?.parse::<i64>().ok()?;
+  let d = dp.next()?.parse::<i64>().ok()?;
+  if dp.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+    return None;
+  }
+  let time_core = rest.trim_end_matches('Z').split(['+', '-', '.']).next()?;
+  let mut tp = time_core.split(':');
+  let hh = tp.next()?.parse::<i64>().ok()?;
+  let mm = tp.next()?.parse::<i64>().ok()?;
+  let ss = tp.next().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+  if !(0..=23).contains(&hh) || !(0..=59).contains(&mm) || !(0..=60).contains(&ss) {
+    return None;
+  }
+  let y_adj = y - i64::from(m <= 2);
+  let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
+  let yoe = y_adj - era * 400;
+  let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+  let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  let days = era * 146_097 + doe - 719_468;
+  let secs = days * 86_400 + hh * 3600 + mm * 60 + ss;
+  if secs > 0 {
+    Some((secs as u64) * 1000)
+  } else {
+    None
+  }
+}
+
+fn parse_dot_item_created_at_ms(item: &Value) -> u64 {
+  if let Some(n) = item
+    .get("created_at_ms")
+    .or_else(|| item.get("createdAtMs"))
+    .and_then(|v| v.as_u64())
+  {
+    return if n < 10_000_000_000 { n * 1000 } else { n };
+  }
+  for key in ["created_at", "createdAt", "timestamp"] {
+    if let Some(v) = item.get(key) {
+      if let Some(n) = v.as_u64() {
+        return if n < 10_000_000_000 { n * 1000 } else { n };
+      }
+      if let Some(f) = v.as_f64() {
+        if f.is_finite() && f > 0.0 {
+          let u = f as u64;
+          return if u < 10_000_000_000 { (f * 1000.0) as u64 } else { u };
+        }
+      }
+      if let Some(s) = v.as_str() {
+        if let Some(ms) = parse_iso8601_utc_ms(s) {
+          return ms;
+        }
+      }
+    }
+  }
+  0
+}
+
+fn is_dot_room_user(item: &Value, dot_member_user_ids: &HashSet<String>) -> bool {
+  match item.get("role").and_then(Value::as_str).unwrap_or("") {
+    "user" => true,
+    "" => !dot_member_user_ids.is_empty()
+      && non_empty_str(item.get("sender_aeon_id")).is_none()
+      && !item.get("raw_messages").is_some_and(Value::is_array)
+      && item.get("account_user_id").and_then(Value::as_str)
+        .is_some_and(|user_id| !dot_member_user_ids.contains(user_id)),
+    _ => false,
+  }
 }
 
 pub fn extract_room_dot_reply(
@@ -794,23 +899,55 @@ pub fn extract_room_dot_reply(
   dot_member_user_ids: &HashSet<String>,
   baseline_msg_ids: &HashSet<String>,
 ) -> RoomReplySnapshot {
+  extract_room_dot_reply_inner(
+    items, sent_msg_id, sent_req_id, dot_member_user_ids, baseline_msg_ids, None,
+  )
+}
+
+fn extract_room_dot_reply_inner(
+  items: &[Value],
+  sent_msg_id: Option<&str>,
+  sent_req_id: &str,
+  dot_member_user_ids: &HashSet<String>,
+  baseline_msg_ids: &HashSet<String>,
+  confirmed_after_query: Option<bool>,
+) -> RoomReplySnapshot {
   let mut parts: Vec<String> = Vec::new();
+  let mut messages: Vec<DotRoomMessage> = Vec::new();
   let mut seen_ids: HashSet<String> = HashSet::new();
   let mut in_progress = false;
 
-  let mut after_sent = sent_msg_id.is_none();
+  let is_descending = if items.len() >= 2 {
+    let first_ts = parse_dot_item_created_at_ms(&items[0]);
+    let last_ts = parse_dot_item_created_at_ms(&items[items.len() - 1]);
+    first_ts > 0 && last_ts > 0 && first_ts > last_ts
+  } else {
+    false
+  };
+
+  let ordered: Vec<&Value> = if is_descending {
+    items.iter().rev().collect()
+  } else {
+    items.iter().collect()
+  };
+
   let contains_sent = sent_msg_id.is_some_and(|sid| {
-    items
+    ordered
       .iter()
       .any(|item| non_empty_str(item.get("id")).as_deref() == Some(sid))
   });
+  if confirmed_after_query == Some(false) && !contains_sent && baseline_msg_ids.is_empty() {
+    return RoomReplySnapshot::default();
+  }
+  let mut after_sent = !contains_sent;
+  let mut after_next_user = false;
 
-  for item in items {
+  for (idx, item) in ordered.into_iter().enumerate() {
     let id = non_empty_str(item.get("id"));
     let req_id = non_empty_str(item.get("request_id"));
 
     if contains_sent && !after_sent {
-      if id.as_deref() == sent_msg_id || req_id.as_deref() == Some(sent_req_id) {
+      if id.as_deref() == sent_msg_id {
         after_sent = true;
       }
       continue;
@@ -827,7 +964,19 @@ pub fn extract_room_dot_reply(
         continue;
       }
     }
-    if req_id.as_deref() == Some(sent_req_id) {
+    let role = item.get("role").and_then(Value::as_str).unwrap_or("");
+    let account_user_id = item.get("account_user_id").and_then(Value::as_str);
+    let is_dot_member = account_user_id.is_some_and(|uid| dot_member_user_ids.contains(uid));
+    let has_aeon_sender = non_empty_str(item.get("sender_aeon_id")).is_some();
+    if confirmed_after_query.is_some() {
+      if is_dot_room_user(item, dot_member_user_ids) {
+        after_next_user |= req_id.as_deref() != Some(sent_req_id);
+        continue;
+      }
+      if after_next_user && req_id.as_deref() != Some(sent_req_id) {
+        continue;
+      }
+    } else if req_id.as_deref() == Some(sent_req_id) {
       continue;
     }
     if item
@@ -841,7 +990,14 @@ pub fn extract_room_dot_reply(
       .get("generation")
       .and_then(|g| g.get("status"))
       .and_then(|s| s.as_str())
-      == Some("in_progress");
+      .is_some_and(|st| {
+        matches!(
+          st,
+          "in_progress" | "queued" | "pending" | "running" | "streaming"
+        )
+      });
+
+    let created_at_ms = parse_dot_item_created_at_ms(item);
 
     if let Some(raw_msgs) = item.get("raw_messages").and_then(|v| v.as_array()) {
       if gen_in_progress {
@@ -853,23 +1009,34 @@ pub fn extract_room_dot_reply(
         .filter(|s| !s.is_empty())
         .collect();
       if !segs.is_empty() {
-        parts.push(segs.join("\n\n"));
+        let joined = segs.join("\n\n");
+        let msg_id = id.clone().unwrap_or_else(|| format!("dot-room-{idx}"));
+        messages.push(DotRoomMessage {
+          id: msg_id,
+          text: joined.clone(),
+          created_at_ms,
+        });
+        parts.push(joined);
       }
       continue;
     }
 
-    let role = item.get("role").and_then(|v| v.as_str()).unwrap_or("");
-    let acc_uid = non_empty_str(item.get("account_user_id"));
-    let is_dot_member = acc_uid
-      .as_deref()
-      .is_some_and(|uid| dot_member_user_ids.contains(uid));
-    let has_aeon_sender = non_empty_str(item.get("sender_aeon_id")).is_some();
-
-    if role == "assistant" || is_dot_member || has_aeon_sender {
+    let has_generation = item.get("generation").is_some();
+    if role == "assistant"
+      || is_dot_member
+      || has_aeon_sender
+      || (role.is_empty() && has_generation && req_id.as_deref() != Some(sent_req_id))
+    {
       if gen_in_progress {
         in_progress = true;
       }
       if let Some(text) = non_empty_str(item.get("content").and_then(|c| c.get("text"))) {
+        let msg_id = id.clone().unwrap_or_else(|| format!("dot-room-{idx}"));
+        messages.push(DotRoomMessage {
+          id: msg_id,
+          text: text.clone(),
+          created_at_ms,
+        });
         parts.push(text);
       }
     }
@@ -878,6 +1045,7 @@ pub fn extract_room_dot_reply(
   RoomReplySnapshot {
     text: parts.join("\n\n"),
     in_progress,
+    messages,
   }
 }
 
@@ -889,7 +1057,9 @@ async fn send_and_receive_via_messaging_room(
   room_id: &str,
   prompt: &str,
   progress_tx: Option<&tokio::sync::mpsc::UnboundedSender<String>>,
-) -> ProtocolOutcome<ProtocolReply> {
+  group_checkpoint: Option<SubmissionCheckpoint<'_, Option<DotFollowupMeta>>>,
+  await_dispatch: bool,
+) -> ProtocolOutcome<DotSendResult> {
   let canonical_url = format!("https://chatgpt.com/dots/{dot_id}");
   let room_info = match fetch_room_info(client, proxy_url, session, room_id).await {
     ProtocolOutcome::Ok(info) => info,
@@ -899,7 +1069,23 @@ async fn send_and_receive_via_messaging_room(
   };
 
   let req_id = Uuid::new_v4().to_string();
-  let send_val = match backend_api_json(
+  let mut receipt = DotFollowupMeta {
+    room_id: room_id.to_string(),
+    sent_msg_id: None,
+    sent_req_id: req_id.clone(),
+    dot_member_user_ids: room_info.dot_member_user_ids,
+    baseline_msg_ids: room_info.baseline_msg_ids,
+    initial_remote_ids: Vec::new(),
+  };
+  if let Some(checkpoint) = group_checkpoint {
+    if let Err(error) = checkpoint(Some(receipt.clone())).await {
+      return ProtocolOutcome::FallbackWebView(error);
+    }
+  }
+  let mut sent_msg_id: Option<String> = None;
+  let mut total_limit = Duration::from_secs(180);
+  let mut send_fallback_err: Option<String> = None;
+  match backend_api_json(
     client,
     proxy_url,
     session,
@@ -914,30 +1100,68 @@ async fn send_and_receive_via_messaging_room(
   )
   .await
   {
-    ProtocolOutcome::Ok(v) => v,
+    ProtocolOutcome::Ok(v) => {
+      sent_msg_id = non_empty_str(v.get("id"))
+        .or_else(|| non_empty_str(v.pointer("/message/id")))
+        .or_else(|| non_empty_str(v.pointer("/item/id")))
+        .or_else(|| non_empty_str(v.pointer("/data/id")));
+      receipt.sent_msg_id = sent_msg_id.clone();
+      if let Some(checkpoint) = group_checkpoint {
+        let _ = checkpoint(Some(receipt.clone())).await;
+      }
+    }
     ProtocolOutcome::NeedsAuth(m) => return ProtocolOutcome::NeedsAuth(m),
-    ProtocolOutcome::FallbackWebView(m) => return ProtocolOutcome::FallbackWebView(m),
+    ProtocolOutcome::FallbackWebView(err) => {
+      let low = err.to_ascii_lowercase();
+      let definite_unsubmitted = err.contains("HTTP 4")
+        || err.contains("HTTP 5")
+        || err.contains("风控")
+        || err.contains("代理")
+        || low.contains("connect")
+        || low.contains("dns")
+        || low.contains("tls")
+        || low.contains("timeout");
+      if definite_unsubmitted || group_checkpoint.is_none() {
+        return ProtocolOutcome::FallbackWebView(err);
+      }
+      send_fallback_err = Some(err);
+      total_limit = Duration::from_secs(15);
+    }
     ProtocolOutcome::NeedsApproval { .. } => unreachable!(),
+  }
+  let started = Instant::now();
+  let mut last_pushed = String::new();
+  let mut last_remote_ids: Vec<String> = Vec::new();
+  let mut settled_polls: u8 = 0;
+  let mut dispatch_deadline = None;
+
+  let build_result = |text: String, remote_ids: Vec<String>, complete| {
+    let mut meta = receipt.clone();
+    meta.initial_remote_ids = remote_ids;
+    DotSendResult {
+      reply: ProtocolReply {
+        text,
+        media: Vec::new(),
+        thread_url: Some(canonical_url.clone()),
+      },
+      followup_meta: Some(meta),
+      complete,
+    }
   };
 
-  let sent_msg_id = non_empty_str(send_val.get("id"));
-  let started = Instant::now();
-  let total_limit = Duration::from_secs(180);
-  let mut last_pushed = String::new();
-  let mut settled_polls: u8 = 0;
-
   loop {
-    if started.elapsed() >= total_limit {
+    let deadline = dispatch_deadline.unwrap_or(started + total_limit);
+    if Instant::now() >= deadline {
       break;
     }
     tokio::time::sleep(Duration::from_millis(900)).await;
 
     let query_path = if let Some(ref mid) = sent_msg_id {
-      format!("/messaging/rooms/{room_id}/messages?after={mid}&limit=20")
+      format!("/messaging/rooms/{room_id}/messages?after={mid}&limit=30")
     } else {
-      format!("/messaging/rooms/{room_id}/messages?limit=15")
+      format!("/messaging/rooms/{room_id}/messages?limit=20")
     };
-    let mut items = match backend_api_json(
+    let reply = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), backend_api_json(
       client,
       proxy_url,
       session,
@@ -945,29 +1169,33 @@ async fn send_and_receive_via_messaging_room(
       &query_path,
       None,
     )
-    .await
-    {
-      ProtocolOutcome::Ok(v) => v
+    ).await;
+    let mut items = match reply {
+      Ok(ProtocolOutcome::Ok(v)) => v
         .get("items")
         .and_then(|a| a.as_array())
         .cloned()
         .unwrap_or_default(),
-      ProtocolOutcome::NeedsAuth(m) => return ProtocolOutcome::NeedsAuth(m),
-      ProtocolOutcome::FallbackWebView(_) => continue,
-      ProtocolOutcome::NeedsApproval { .. } => unreachable!(),
+      Ok(ProtocolOutcome::NeedsAuth(m)) => return ProtocolOutcome::NeedsAuth(m),
+      Ok(ProtocolOutcome::FallbackWebView(_)) => continue,
+      Ok(ProtocolOutcome::NeedsApproval { .. }) => unreachable!(),
+      Err(_) => break,
     };
 
-    if items.is_empty() && sent_msg_id.is_some() {
-      if let ProtocolOutcome::Ok(v) = backend_api_json(
+    let mut after_query = sent_msg_id.is_some();
+    if items.is_empty() && after_query {
+      if let Ok(ProtocolOutcome::Ok(v)) = tokio::time::timeout_at(
+        tokio::time::Instant::from_std(deadline), backend_api_json(
         client,
         proxy_url,
         session,
         reqwest::Method::GET,
-        &format!("/messaging/rooms/{room_id}/messages?limit=15"),
+        &format!("/messaging/rooms/{room_id}/messages?limit=20"),
         None,
       )
-      .await
+      ).await
       {
+        after_query = false;
         items = v
           .get("items")
           .and_then(|a| a.as_array())
@@ -976,43 +1204,162 @@ async fn send_and_receive_via_messaging_room(
       }
     }
 
-    let snap = extract_room_dot_reply(
-      &items,
-      sent_msg_id.as_deref(),
-      &req_id,
-      &room_info.dot_member_user_ids,
-      &room_info.baseline_msg_ids,
-    );
+    let snap = if group_checkpoint.is_some() {
+      extract_confirmed_room_reply(&items, &receipt, after_query)
+    } else {
+      extract_room_dot_reply(
+        &items, sent_msg_id.as_deref(), &req_id, &receipt.dot_member_user_ids, &receipt.baseline_msg_ids,
+      )
+    };
 
+    if !snap.text.is_empty() {
+      last_remote_ids = snap.messages.iter().map(|m| m.id.clone()).collect();
+    }
     if !snap.text.is_empty() && snap.text != last_pushed {
       last_pushed = snap.text.clone();
       settled_polls = 0;
+      if await_dispatch {
+        dispatch_deadline = Some((Instant::now() + Duration::from_secs(45)).min(started + total_limit));
+      }
       if let Some(tx) = progress_tx {
         let _ = tx.send(last_pushed.clone());
       }
     }
 
-    if !snap.in_progress && !last_pushed.is_empty() {
+    if !snap.in_progress && !snap.text.is_empty()
+      && (!await_dispatch || crate::group_orchestrator::has_complete_dispatch(&last_pushed))
+    {
       settled_polls = settled_polls.saturating_add(1);
       if settled_polls >= 2 {
-        return ProtocolOutcome::Ok(ProtocolReply {
-          text: last_pushed,
-          media: Vec::new(),
-          thread_url: Some(canonical_url),
-        });
+        return ProtocolOutcome::Ok(build_result(last_pushed, last_remote_ids, true));
       }
+    } else {
+      settled_polls = 0;
     }
   }
 
   if !last_pushed.trim().is_empty() {
-    return ProtocolOutcome::Ok(ProtocolReply {
-      text: last_pushed,
-      media: Vec::new(),
-      thread_url: Some(canonical_url),
-    });
+    let complete = !await_dispatch || crate::group_orchestrator::has_complete_dispatch(&last_pushed);
+    return ProtocolOutcome::Ok(build_result(last_pushed, last_remote_ids, complete));
+  }
+  if group_checkpoint.is_some() {
+    if sent_msg_id.is_none() {
+      if let Some(err) = send_fallback_err {
+        return ProtocolOutcome::FallbackWebView(err);
+      }
+    }
+    return ProtocolOutcome::Ok(build_result(last_pushed, last_remote_ids, false));
   }
 
   ProtocolOutcome::FallbackWebView("The Dot chat room has not returned a reply yet. Please try again later".to_string())
+}
+
+fn extract_confirmed_room_reply(
+  items: &[Value],
+  meta: &DotFollowupMeta,
+  after_query: bool,
+) -> RoomReplySnapshot {
+  let sent = meta.sent_msg_id.clone().or_else(|| {
+    items.iter()
+      .find(|item| {
+        item.get("request_id").and_then(Value::as_str) == Some(meta.sent_req_id.as_str())
+          && is_dot_room_user(item, &meta.dot_member_user_ids)
+      })
+      .and_then(|item| non_empty_str(item.get("id")))
+  });
+  let Some(sent) = sent else {
+    if !meta.baseline_msg_ids.is_empty() {
+      return extract_room_dot_reply(
+        items,
+        None,
+        &meta.sent_req_id,
+        &meta.dot_member_user_ids,
+        &meta.baseline_msg_ids,
+      );
+    }
+    return RoomReplySnapshot::default();
+  };
+  extract_room_dot_reply_inner(
+    items, Some(&sent), &meta.sent_req_id, &meta.dot_member_user_ids, &meta.baseline_msg_ids,
+    Some(after_query),
+  )
+}
+
+pub async fn poll_room_dot_messages(
+  profile_dir: &Path,
+  proxy_url: Option<&Url>,
+  cookie_header: &str,
+  meta: &DotFollowupMeta,
+  confirm_request: bool,
+) -> ProtocolOutcome<RoomReplySnapshot> {
+  let session = match resolve_session_info(profile_dir, proxy_url, cookie_header).await {
+    ProtocolOutcome::Ok(s) => s,
+    ProtocolOutcome::NeedsAuth(m) => return ProtocolOutcome::NeedsAuth(m),
+    ProtocolOutcome::FallbackWebView(m) => return ProtocolOutcome::FallbackWebView(m),
+    ProtocolOutcome::NeedsApproval { .. } => unreachable!(),
+  };
+  let client = match build_protocol_http_client(proxy_url, 25) {
+    Ok(c) => c,
+    Err(e) => return ProtocolOutcome::FallbackWebView(e),
+  };
+
+  let query_path = if let Some(ref mid) = meta.sent_msg_id {
+    format!("/messaging/rooms/{}/messages?after={mid}&limit=30", meta.room_id)
+  } else {
+    format!("/messaging/rooms/{}/messages?limit=20", meta.room_id)
+  };
+  let mut items = match backend_api_json(
+    &client,
+    proxy_url,
+    &session,
+    reqwest::Method::GET,
+    &query_path,
+    None,
+  )
+  .await
+  {
+    ProtocolOutcome::Ok(v) => v
+      .get("items")
+      .and_then(|a| a.as_array())
+      .cloned()
+      .unwrap_or_default(),
+    ProtocolOutcome::NeedsAuth(m) => return ProtocolOutcome::NeedsAuth(m),
+    ProtocolOutcome::FallbackWebView(m) => return ProtocolOutcome::FallbackWebView(m),
+    ProtocolOutcome::NeedsApproval { .. } => unreachable!(),
+  };
+
+  let mut after_query = meta.sent_msg_id.is_some();
+  if items.is_empty() && after_query {
+    if let ProtocolOutcome::Ok(v) = backend_api_json(
+      &client,
+      proxy_url,
+      &session,
+      reqwest::Method::GET,
+      &format!("/messaging/rooms/{}/messages?limit=20", meta.room_id),
+      None,
+    )
+    .await
+    {
+      after_query = false;
+      items = v
+        .get("items")
+        .and_then(|a| a.as_array())
+        .cloned()
+        .unwrap_or_default();
+    }
+  }
+
+  ProtocolOutcome::Ok(if confirm_request {
+    extract_confirmed_room_reply(&items, meta, after_query)
+  } else {
+    extract_room_dot_reply(
+    &items,
+    meta.sent_msg_id.as_deref(),
+    &meta.sent_req_id,
+    &meta.dot_member_user_ids,
+    &meta.baseline_msg_ids,
+    )
+  })
 }
 
 fn now_ms() -> u64 {
@@ -1947,7 +2294,7 @@ pub async fn fetch_session_info(
 
   if is_cloudflare_html(status, &ctype, &body) {
     return ProtocolOutcome::FallbackWebView(
-      "ChatGPT 触发风控验证，请切回网页端窗口手动完成验证".to_string(),
+      "ChatGPT triggered a risk-control verification; please switch back to the web window and complete it manually".to_string(),
     );
   }
   if status.as_u16() == 401 || status.as_u16() == 403 {
@@ -2115,7 +2462,7 @@ async fn asb_unary_rpc(
     .to_string();
   let raw = resp.text().await.unwrap_or_default();
   if is_cloudflare_html(status, &ctype, &raw) {
-    return ProtocolOutcome::FallbackWebView("Dot 接口返回验证页，请切回网页端处理".to_string());
+    return ProtocolOutcome::FallbackWebView("The Dot API returned a verification page; please switch back to the web version".to_string());
   }
   let parsed: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
   if !status.is_success() {
@@ -2433,6 +2780,21 @@ pub async fn fetch_thread_messages(
   ProtocolOutcome::Ok((thread_url, parse_read_thread_messages(&resp)))
 }
 
+pub fn assemble_asb_turn_text(completed: &[String], current_delta: &str) -> String {
+  let mut parts: Vec<String> = Vec::with_capacity(completed.len() + 1);
+  for item in completed {
+    let clean = item.trim();
+    if !clean.is_empty() {
+      parts.push(clean.to_string());
+    }
+  }
+  let delta_trim = current_delta.trim();
+  if !delta_trim.is_empty() && parts.last().map(String::as_str) != Some(delta_trim) {
+    parts.push(delta_trim.to_string());
+  }
+  parts.join("\n\n")
+}
+
 async fn send_and_stream_via_asb(
   client: &reqwest::Client,
   session: &DotSessionInfo,
@@ -2440,7 +2802,8 @@ async fn send_and_stream_via_asb(
   canonical_url: &str,
   prompt: &str,
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
-) -> ProtocolOutcome<ProtocolReply> {
+  group_checkpoint: Option<SubmissionCheckpoint<'_, Option<DotFollowupMeta>>>,
+) -> ProtocolOutcome<DotSendResult> {
   let attach_payload = serde_json::json!({
     "method": format!("{DOT_THREAD_SERVICE}/Attach"),
     "request": { "threadId": thread_id },
@@ -2462,6 +2825,11 @@ async fn send_and_stream_via_asb(
     return map_asb_error(st, &val, &raw);
   }
 
+  if let Some(checkpoint) = group_checkpoint {
+    if let Err(error) = checkpoint(None).await {
+      return ProtocolOutcome::FallbackWebView(error);
+    }
+  }
   let add_res = asb_unary_rpc(
     client,
     session,
@@ -2494,10 +2862,24 @@ async fn send_and_stream_via_asb(
   };
 
   let mut buf = String::new();
-  let mut accumulated = String::new();
+  let mut completed_items: Vec<String> = Vec::new();
+  let mut current_delta = String::new();
   let started = Instant::now();
   let total_limit = Duration::from_secs(240);
   let idle_limit = Duration::from_secs(90);
+
+  let ok_result = |text: String, complete| DotSendResult {
+    reply: ProtocolReply {
+      text,
+      media: Vec::new(),
+      thread_url: Some(canonical_url.to_string()),
+    },
+    followup_meta: None,
+    complete,
+  };
+  let belongs_to_turn = |turn_id: Option<&str>| {
+    target_turn_id.is_none() || turn_id.is_none() || turn_id == target_turn_id.as_deref()
+  };
 
   loop {
     let elapsed = started.elapsed();
@@ -2519,62 +2901,59 @@ async fn send_and_stream_via_asb(
       if let Some(evt) = parse_attach_ndjson_line(&line) {
         match evt {
           DotAttachEvent::Delta { turn_id, delta } => {
-            if target_turn_id.is_none()
-              || turn_id.is_none()
-              || turn_id.as_deref() == target_turn_id.as_deref()
-            {
-              accumulated.push_str(&delta);
-              if let Some(ref tx) = progress_tx {
-                let _ = tx.send(accumulated.clone());
+            if belongs_to_turn(turn_id.as_deref()) {
+              current_delta.push_str(&delta);
+              let joined = assemble_asb_turn_text(&completed_items, &current_delta);
+              if !joined.is_empty() {
+                if let Some(ref tx) = progress_tx {
+                  let _ = tx.send(joined);
+                }
               }
             }
           }
           DotAttachEvent::ItemText { turn_id, text } => {
-            if target_turn_id.is_none()
-              || turn_id.is_none()
-              || turn_id.as_deref() == target_turn_id.as_deref()
-            {
-              if text.chars().count() >= accumulated.chars().count() {
-                accumulated = text;
+            if belongs_to_turn(turn_id.as_deref()) {
+              let clean = text.trim();
+              if !clean.is_empty() {
+                if completed_items.last().map(|s| s.trim()) != Some(clean) {
+                  completed_items.push(clean.to_string());
+                }
+                current_delta.clear();
+                let joined = assemble_asb_turn_text(&completed_items, &current_delta);
                 if let Some(ref tx) = progress_tx {
-                  let _ = tx.send(accumulated.clone());
+                  let _ = tx.send(joined);
                 }
               }
             }
           }
           DotAttachEvent::TurnCompleted { turn_id, error } => {
-            if target_turn_id.is_none()
-              || turn_id.is_none()
-              || turn_id.as_deref() == target_turn_id.as_deref()
-            {
+            if belongs_to_turn(turn_id.as_deref()) {
+              let joined = assemble_asb_turn_text(&completed_items, &current_delta);
               if let Some(err_msg) = error {
-                if accumulated.trim().is_empty() {
+                if group_checkpoint.is_some() || joined.trim().is_empty() {
                   return ProtocolOutcome::FallbackWebView(err_msg);
                 }
               }
-              return ProtocolOutcome::Ok(ProtocolReply {
-                text: accumulated,
-                media: Vec::new(),
-                thread_url: Some(canonical_url.to_string()),
-              });
+              return ProtocolOutcome::Ok(ok_result(joined, true));
             }
+          }
+          DotAttachEvent::AuthError(m) if group_checkpoint.is_some() => {
+            return ProtocolOutcome::FallbackWebView(m);
           }
           DotAttachEvent::AuthError(m) => return ProtocolOutcome::NeedsAuth(m),
           DotAttachEvent::Error(m) => {
-            if accumulated.trim().is_empty() {
+            let joined = assemble_asb_turn_text(&completed_items, &current_delta);
+            if joined.trim().is_empty() {
               return ProtocolOutcome::FallbackWebView(m);
             }
-            return ProtocolOutcome::Ok(ProtocolReply {
-              text: accumulated,
-              media: Vec::new(),
-              thread_url: Some(canonical_url.to_string()),
-            });
+            return ProtocolOutcome::Ok(ok_result(joined, false));
           }
         }
       }
     }
   }
 
+  let mut accumulated = assemble_asb_turn_text(&completed_items, &current_delta);
   if accumulated.trim().is_empty() {
     if let ProtocolOutcome::Ok(read_val) = asb_unary_rpc(
       &client,
@@ -2585,8 +2964,18 @@ async fn send_and_stream_via_asb(
     .await
     {
       let msgs = parse_read_thread_messages(&read_val);
-      if let Some(last_asst) = msgs.into_iter().rev().find(|m| m.role == "assistant") {
-        accumulated = last_asst.content;
+      let after_last_user_start = msgs
+        .iter()
+        .rposition(|m| m.role == "user")
+        .map(|pos| pos + 1)
+        .unwrap_or(0);
+      let asst_parts: Vec<String> = msgs[after_last_user_start..]
+        .iter()
+        .filter(|m| m.role == "assistant" && !m.content.trim().is_empty())
+        .map(|m| m.content.trim().to_string())
+        .collect();
+      if !asst_parts.is_empty() {
+        accumulated = asst_parts.join("\n\n");
       }
     }
   }
@@ -2595,11 +2984,7 @@ async fn send_and_stream_via_asb(
     return ProtocolOutcome::FallbackWebView("Dot has not returned a valid reply yet. Please try again later".to_string());
   }
 
-  ProtocolOutcome::Ok(ProtocolReply {
-    text: accumulated,
-    media: Vec::new(),
-    thread_url: Some(canonical_url.to_string()),
-  })
+  ProtocolOutcome::Ok(ok_result(accumulated, true))
 }
 
 async fn send_and_stream_with_session(
@@ -2608,7 +2993,9 @@ async fn send_and_stream_with_session(
   prompt: &str,
   bound_thread_url: Option<&str>,
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
-) -> ProtocolOutcome<ProtocolReply> {
+  group_checkpoint: Option<SubmissionCheckpoint<'_, Option<DotFollowupMeta>>>,
+  await_dispatch: bool,
+) -> ProtocolOutcome<DotSendResult> {
   let client = match build_protocol_http_client(proxy_url, 240) {
     Ok(c) => c,
     Err(e) => return ProtocolOutcome::FallbackWebView(e),
@@ -2645,10 +3032,12 @@ async fn send_and_stream_with_session(
           &room_id,
           prompt,
           progress_tx.as_ref(),
+          group_checkpoint,
+          await_dispatch,
         )
         .await;
         match room_reply {
-          ProtocolOutcome::Ok(reply) => return ProtocolOutcome::Ok(reply),
+          ProtocolOutcome::Ok(res) => return ProtocolOutcome::Ok(res),
           ProtocolOutcome::NeedsAuth(m) => return ProtocolOutcome::NeedsAuth(m),
           ProtocolOutcome::NeedsApproval { .. } => unreachable!(),
           ProtocolOutcome::FallbackWebView(err) => {
@@ -2660,6 +3049,7 @@ async fn send_and_stream_with_session(
                 &canonical_url,
                 prompt,
                 progress_tx,
+                group_checkpoint,
               )
               .await;
             }
@@ -2676,6 +3066,7 @@ async fn send_and_stream_with_session(
           &canonical_url,
           prompt,
           progress_tx,
+          group_checkpoint,
         )
         .await;
       }
@@ -2695,20 +3086,23 @@ async fn send_and_stream_with_session(
         &canonical_url,
         prompt,
         progress_tx,
+        group_checkpoint,
       )
       .await;
     }
   }
 }
 
-pub async fn send_and_stream_reply_with_profile(
+pub async fn send_and_stream_reply_with_meta(
   profile_dir: &Path,
   proxy_url: Option<&Url>,
   cookie_header: &str,
   prompt: &str,
   bound_thread_url: Option<&str>,
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
-) -> ProtocolOutcome<ProtocolReply> {
+  group_checkpoint: Option<SubmissionCheckpoint<'_, Option<DotFollowupMeta>>>,
+  await_dispatch: bool,
+) -> ProtocolOutcome<DotSendResult> {
   let session = match resolve_session_info(profile_dir, proxy_url, cookie_header).await {
     ProtocolOutcome::Ok(s) => s,
     ProtocolOutcome::NeedsAuth(m) => return ProtocolOutcome::NeedsAuth(m),
@@ -2722,6 +3116,8 @@ pub async fn send_and_stream_reply_with_profile(
     prompt,
     bound_thread_url,
     progress_tx.clone(),
+    group_checkpoint,
+    await_dispatch,
   )
   .await;
   if let ProtocolOutcome::NeedsAuth(_) = &first {
@@ -2735,6 +3131,8 @@ pub async fn send_and_stream_reply_with_profile(
             prompt,
             bound_thread_url,
             progress_tx,
+            group_checkpoint,
+            await_dispatch,
           )
           .await;
         }
@@ -2742,6 +3140,41 @@ pub async fn send_and_stream_reply_with_profile(
     }
   }
   first
+}
+
+pub async fn send_and_stream_reply_with_profile(
+  profile_dir: &Path,
+  proxy_url: Option<&Url>,
+  cookie_header: &str,
+  prompt: &str,
+  bound_thread_url: Option<&str>,
+  progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+) -> ProtocolOutcome<ProtocolReply> {
+  match send_and_stream_reply_with_meta(
+    profile_dir,
+    proxy_url,
+    cookie_header,
+    prompt,
+    bound_thread_url,
+    progress_tx,
+    None,
+    false,
+  )
+  .await
+  {
+    ProtocolOutcome::Ok(res) => ProtocolOutcome::Ok(res.reply),
+    ProtocolOutcome::NeedsAuth(m) => ProtocolOutcome::NeedsAuth(m),
+    ProtocolOutcome::FallbackWebView(m) => ProtocolOutcome::FallbackWebView(m),
+    ProtocolOutcome::NeedsApproval {
+      partial_text,
+      thread_url,
+      approval,
+    } => ProtocolOutcome::NeedsApproval {
+      partial_text,
+      thread_url,
+      approval,
+    },
+  }
 }
 
 #[allow(dead_code)]
@@ -2758,7 +3191,20 @@ pub async fn send_and_stream_reply(
     ProtocolOutcome::FallbackWebView(m) => return ProtocolOutcome::FallbackWebView(m),
     ProtocolOutcome::NeedsApproval { .. } => unreachable!(),
   };
-  send_and_stream_with_session(proxy_url, &session, prompt, bound_thread_url, progress_tx).await
+  match send_and_stream_with_session(proxy_url, &session, prompt, bound_thread_url, progress_tx, None, false).await {
+    ProtocolOutcome::Ok(res) => ProtocolOutcome::Ok(res.reply),
+    ProtocolOutcome::NeedsAuth(m) => ProtocolOutcome::NeedsAuth(m),
+    ProtocolOutcome::FallbackWebView(m) => ProtocolOutcome::FallbackWebView(m),
+    ProtocolOutcome::NeedsApproval {
+      partial_text,
+      thread_url,
+      approval,
+    } => ProtocolOutcome::NeedsApproval {
+      partial_text,
+      thread_url,
+      approval,
+    },
+  }
 }
 
 #[cfg(test)]
@@ -3048,6 +3494,57 @@ mod tests {
     // Without msg_user present in list, baseline prevents old message leakage
     let snap2 = extract_room_dot_reply(&items, Some("msg_missing"), "req_1", &dot_uids, &baseline);
     assert_eq!(snap2.text, "你好，我是 dot！\n\n有什么可以帮你的？");
+    assert_eq!(snap2.messages.len(), 2);
+    assert_eq!(snap2.messages[0].id, "msg_dot_1");
+    assert_eq!(snap2.messages[1].id, "msg_dot_2");
+
+    let descending_items = vec![
+      serde_json::json!({
+        "id": "msg_dot_2",
+        "created_at": "2026-12-10T07:01:03Z",
+        "account_user_id": "au_dot",
+        "generation": { "status": "running" },
+        "content": { "text": "第二条总结消息" }
+      }),
+      serde_json::json!({
+        "id": "msg_dot_1",
+        "created_at": "2026-12-10T07:01:02Z",
+        "account_user_id": "au_dot",
+        "generation": { "status": "completed" },
+        "content": { "text": "第一条回复消息" }
+      }),
+      serde_json::json!({
+        "id": "msg_user",
+        "created_at": "2026-12-10T07:01:01Z",
+        "role": "user",
+        "account_user_id": "au_user",
+        "request_id": "req_desc",
+        "content": { "text": "请分段回复" }
+      }),
+    ];
+    let snap_desc = extract_room_dot_reply(
+      &descending_items,
+      Some("msg_user"),
+      "req_desc",
+      &dot_uids,
+      &baseline,
+    );
+    assert_eq!(snap_desc.text, "第一条回复消息\n\n第二条总结消息");
+    assert!(snap_desc.in_progress);
+    assert_eq!(snap_desc.messages.len(), 2);
+    assert_eq!(snap_desc.messages[0].id, "msg_dot_1");
+    assert_eq!(snap_desc.messages[1].id, "msg_dot_2");
+
+    let asb_multi = assemble_asb_turn_text(
+      &["第一段已完成回复".to_string(), "第二段已完成回复".to_string()],
+      "第三段流式内容",
+    );
+    assert_eq!(
+      asb_multi,
+      "第一段已完成回复\n\n第二段已完成回复\n\n第三段流式内容"
+    );
+    let asb_dedup = assemble_asb_turn_text(&["同一段已完成".to_string()], "同一段已完成");
+    assert_eq!(asb_dedup, "同一段已完成");
   }
 
   #[test]
@@ -3248,5 +3745,54 @@ mod tests {
     assert_eq!(aeon_detail.plan_used_percent, Some(42));
     assert_eq!(aeon_detail.extra_label.as_deref(), Some("Credits"));
     assert_eq!(aeon_detail.extra_value.as_deref(), Some("18.50"));
+  }
+
+  #[test]
+  fn confirmed_room_reply_handles_empty_dot_uids_missing_sent_id_and_baseline_fallback() {
+    // 1. dot_member_user_ids 为空时，无 role 的 Dot 消息不被误判为用户消息
+    let empty_uids: HashSet<String> = HashSet::new();
+    let dot_reply_no_role = serde_json::json!({
+      "id": "msg_dot_1",
+      "account_user_id": "au_dot",
+      "generation": { "status": "completed" },
+      "content": { "text": "Dot 已完成检查" }
+    });
+    assert!(!is_dot_room_user(&dot_reply_no_role, &empty_uids));
+
+    let items_no_role = vec![
+      serde_json::json!({
+        "id": "msg_old",
+        "role": "assistant",
+        "content": { "text": "历史旧回复" }
+      }),
+      dot_reply_no_role,
+    ];
+    let baseline = HashSet::from(["msg_old".to_string()]);
+
+    // 2. sent_msg_id 为 None 且无 request_id 回显时，借助 baseline_msg_ids 提取本轮新回复
+    let meta_no_sent = DotFollowupMeta {
+      room_id: "room_1".into(),
+      sent_msg_id: None,
+      sent_req_id: "req_1".into(),
+      dot_member_user_ids: empty_uids.clone(),
+      baseline_msg_ids: baseline.clone(),
+      initial_remote_ids: Vec::new(),
+    };
+    let snap = extract_confirmed_room_reply(&items_no_role, &meta_no_sent, true);
+    assert_eq!(snap.text, "Dot 已完成检查");
+    assert_eq!(snap.messages.len(), 1);
+    assert_eq!(snap.messages[0].id, "msg_dot_1");
+
+    // 3. after_query == false 且列表未包含 sent_msg_id 时，借助 baseline_msg_ids 正常提取
+    let meta_with_sent = DotFollowupMeta {
+      room_id: "room_1".into(),
+      sent_msg_id: Some("msg_sent_not_in_page".into()),
+      sent_req_id: "req_1".into(),
+      dot_member_user_ids: empty_uids,
+      baseline_msg_ids: baseline,
+      initial_remote_ids: Vec::new(),
+    };
+    let snap_fallback = extract_confirmed_room_reply(&items_no_role, &meta_with_sent, false);
+    assert_eq!(snap_fallback.text, "Dot 已完成检查");
   }
 }

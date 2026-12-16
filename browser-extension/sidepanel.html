@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>叠号浏览器伴侣</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span id="status-pill" class="status-pill is-disconnected">未连接</span>
+          <span id="engine-badge" class="engine-badge hidden">CDP</span>
+          <span id="version-badge" class="version-badge"></span>
+        </div>
+        <div class="topbar-right">
+          <button id="refresh-btn" class="icon-btn" type="button" title="刷新账号">↻</button>
+          <button id="lang-btn" class="icon-btn" type="button" title="Switch Language">EN</button>
+          <button id="settings-toggle-btn" class="icon-btn" type="button" title="连接设置">⚙</button>
+        </div>
+      </header>
+
+      <div id="update-banner" class="update-banner hidden"></div>
+
+      <section id="settings-drawer" class="settings-drawer hidden">
+        <div class="drawer-row">
+          <label for="cfg-port" id="lbl-port">本地端口</label>
+          <input id="cfg-port" type="number" min="1024" max="65535" value="17865" />
+        </div>
+        <div class="drawer-row">
+          <label for="cfg-token" id="lbl-token">配对密钥</label>
+          <input id="cfg-token" type="password" placeholder="从叠号设置复制密钥" autocomplete="off" />
+        </div>
+        <div class="drawer-actions">
+          <button id="cfg-save-btn" class="btn primary" type="button">保存并重连</button>
+        </div>
+        <div id="cfg-hint" class="drawer-hint">在叠号桌面端「设置 → Chrome 浏览器伴侣」开启服务并复制配对密钥。</div>
+      </section>
+
+      <section class="controls">
+        <div class="control-row">
+          <select id="account-select" class="account-select">
+            <option value="">请先连接叠号桌面端...</option>
+          </select>
+        </div>
+        <div class="control-row mode-row">
+          <div class="mode-tabs" role="tablist">
+            <button id="mode-chat-btn" class="mode-tab active" type="button">页面问答</button>
+            <button id="mode-agent-btn" class="mode-tab" type="button">自动操控</button>
+          </div>
+          <div class="toggles">
+            <label class="toggle-chip" id="wrap-include-page">
+              <input id="opt-include-page" type="checkbox" checked />
+              <span id="lbl-include-page">带网页</span>
+            </label>
+            <label class="toggle-chip" id="wrap-include-shot" title="仅支持图片输入的账号生效">
+              <input id="opt-include-shot" type="checkbox" />
+              <span id="lbl-include-shot">带截图</span>
+            </label>
+            <button id="clip-note-btn" class="icon-btn clip-note-btn" type="button" title="把网页内容保存到笔记本">剪藏</button>
+          </div>
+        </div>
+        <div id="clip-drawer" class="clip-drawer hidden">
+          <input id="clip-title-input" class="clip-input" type="text" placeholder="笔记标题（留空用当前网页标题）" />
+          <div class="clip-row">
+            <select id="clip-mode-select" class="clip-select">
+              <option value="create">新建笔记</option>
+              <option value="append">追加到已有笔记</option>
+            </select>
+            <select id="clip-scope-select" class="clip-select">
+              <option value="auto">智能（有选中取选中）</option>
+              <option value="page">整页可见正文</option>
+            </select>
+          </div>
+          <select id="clip-target-note-select" class="clip-select hidden"></select>
+          <div class="clip-actions">
+            <span id="clip-status" class="clip-status"></span>
+            <button id="clip-close-btn" class="btn ghost mini" type="button">收起</button>
+            <button id="clip-save-btn" class="btn primary mini" type="button">保存到笔记本</button>
+          </div>
+        </div>
+      </section>
+
+      <main id="feed" class="feed">
+        <div class="empty-state" id="empty-state">
+          <div class="empty-title" id="empty-title">使用叠号里的任意 AI 操控当前浏览器</div>
+          <div class="empty-desc" id="empty-desc">支持 Muse、Hark、Cue、ChatGPT Dot、小豆及自定义 API/CLI，保留各账号独立登录态与代理。</div>
+        </div>
+      </main>
+
+      <div id="action-banner" class="action-banner hidden"></div>
+
+      <footer class="composer">
+        <textarea
+          id="prompt-input"
+          class="prompt-input"
+          rows="2"
+          placeholder="输入问题或要自动完成的网页任务（Enter 发送，Shift+Enter 换行）"
+        ></textarea>
+        <div class="composer-actions">
+          <button id="clear-btn" class="btn ghost" type="button">清空</button>
+          <button id="takeover-btn" class="btn warn hidden" type="button">人工接管</button>
+          <button id="stop-btn" class="btn danger hidden" type="button">停止</button>
+          <button id="send-btn" class="btn primary" type="button">发送</button>
+        </div>
+      </footer>
+    </div>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

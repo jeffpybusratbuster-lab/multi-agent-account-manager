@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="叠号是开源的跨平台 AI 多账号隔离、多智能体群聊编排与本地/远程桌面操控工作台，支持 macOS、Windows、Android、iOS。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="叠号 · AI 多账号与智能体协作工作台" />
+    <meta
+      property="og:description"
+      content="原生多账号隔离、多 AI 群聊编排、内置大脑与本地/远程电脑操控、双向 MCP 桥接、四端内置 sing-box 代理池与零知识加密同步。"
+    />
+    <meta property="og:image" content="./assets/desktop-group-chat.png" />
+    <meta name="theme-color" content="#eaf1fc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#070d1a" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="./assets/app-logo.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>叠号 · AI 多账号与智能体协作工作台</title>
+  </head>
+  <body>
+    <div class="ambient-scene" aria-hidden="true">
+      <div class="orb orb-1"></div>
+      <div class="orb orb-2"></div>
+      <div class="orb orb-3"></div>
+      <div class="grain-layer"></div>
+    </div>
+
+    <a class="skip-link" href="#main" data-i18n="skip">跳到主要内容</a>
+
+    <header class="site-header">
+      <div class="wrap">
+        <div class="header-glass glass-panel">
+          <a class="brand" href="./" aria-label="叠号首页">
+            <img src="./assets/app-logo.svg" width="32" height="32" alt="" />
+            <span class="brand-name" data-i18n="brand">叠号</span>
+            <span class="version-pill mono" id="release-version">v0.7.0</span>
+          </a>
+
+          <nav class="site-nav" aria-label="主导航">
+            <a href="#showcase" data-i18n="nav_showcase">实景</a>
+            <a href="#capabilities" data-i18n="nav_capabilities">能力</a>
+            <a href="./guide.html" data-i18n="nav_guide">教程</a>
+            <a href="#security" data-i18n="nav_security">安全</a>
+            <a href="#download" data-i18n="nav_download">下载</a>
+            <a href="#faq" data-i18n="nav_faq">社群</a>
+          </nav>
+
+          <div class="header-actions">
+            <button
+              class="icon-pill"
+              id="lang-toggle"
+              type="button"
+              aria-label="切换语言"
+              title="中文 / English"
+            >
+              EN
+            </button>
+            <button
+              class="icon-pill"
+              id="theme-toggle"
+              type="button"
+              aria-label="切换浅色或深色主题"
+              title="切换主题"
+            >
+              <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+              <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            </button>
+            <a
+              class="icon-pill x-nav-pill"
+              href="https://x.com/ldjx_7"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="X (@ldjx_7)"
+              title="X · @ldjx_7"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+              </svg>
+            </a>
+            <a
+              class="github-pill"
+              href="https://github.com/ldjx7/multi-agent-account-manager"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+              </svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="wrap hero-grid">
+          <div class="hero-copy reveal">
+            <div class="eyebrow-pill glass-chip">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span data-i18n="hero_badge">Tauri 2 四端原生 · Apache-2.0 开源</span>
+            </div>
+
+            <h1 id="hero-title">
+              <span data-i18n="hero_title_1">多号隔离，群智协同</span>
+              <span class="gradient-ink" data-i18n="hero_title_2">一窗掌控。</span>
+            </h1>
+
+            <p class="hero-description" data-i18n="hero_desc">
+              系统级容器隔离每个 AI 账号，实时洞察额度并智能切号；把不同平台 AI 拉进同一群聊协作，更内置大脑、本地/远程电脑操控、双向 MCP 桥接与零知识多端实时同步。
+            </p>
+
+            <div class="hero-actions">
+              <a class="btn btn-primary" id="hero-download-btn" href="#download">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span id="hero-download-label" data-i18n="hero_cta_primary">下载叠号</span>
+              </a>
+              <a class="btn btn-glass" href="./guide.html" data-i18n="hero_cta_guide">图文教程</a>
+              <a
+                class="btn btn-ghost"
+                href="https://github.com/ldjx7/multi-agent-account-manager"
+                target="_blank"
+                rel="noreferrer"
+                data-i18n="hero_cta_source"
+              >
+                查看源码 →
+              </a>
+            </div>
+
+            <ul class="hero-metrics" aria-label="核心指标">
+              <li class="glass-chip">
+                <strong>4 端原生</strong>
+                <span data-i18n="metric_platforms">macOS · Win · 移动端</span>
+              </li>
+              <li class="glass-chip">
+                <strong>10 项工具</strong>
+                <span data-i18n="metric_tools">本地 / 远程电脑操控</span>
+              </li>
+              <li class="glass-chip">
+                <strong>AES-256</strong>
+                <span data-i18n="metric_crypto">零知识端到端同步</span>
+              </li>
+            </ul>
+
+            <div class="hero-social" aria-label="社交与交流入口">
+              <a class="social-pill social-pill-x glass-chip" href="https://x.com/ldjx_7" target="_blank" rel="noreferrer">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+                  <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                </svg>
+                <span class="mono">@ldjx_7</span>
+              </a>
+              <a class="social-pill glass-chip" href="https://t.me/+MvesIGdQFGxiODk9" target="_blank" rel="noreferrer">
+                <span>Telegram</span>
+                <span aria-hidden="true">↗</span>
+              </a>
+              <a class="social-pill glass-chip" href="#faq">
+                <span data-i18n="hero_social_group">QQ / 微信交流群</span>
+                <span aria-hidden="true">↓</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="hero-stage reveal" style="--delay: 100ms">
+            <div class="stage-backdrop-card" aria-hidden="true"></div>
+            <figure class="glass-window">
+              <figcaption class="window-chrome">
+                <span class="traffic-lights" aria-hidden="true">
+                  <i></i><i></i><i></i>
+                </span>
+                <span class="window-brand">
+                  <img src="./assets/app-logo.svg" width="16" height="16" alt="" />
+                  <span data-i18n="brand">叠号</span>
+                </span>
+                <span class="window-tag" data-i18n="hero_window_tag">多 AI 协同群聊</span>
+              </figcaption>
+              <img
+                class="window-img"
+                src="./assets/desktop-group-chat.png"
+                width="2480"
+                height="1600"
+                alt="叠号桌面端多 AI 协同群聊界面"
+                fetchpriority="high"
+              />
+            </figure>
+
+            <div class="float-badge float-top glass-panel" aria-hidden="true">
+              <span class="badge-icon">⚡</span>
+              <div>
+                <strong data-i18n="float_1_title">协议直连加速</strong>
+                <small data-i18n="float_1_desc">轻量直连 · 可切 WebView</small>
+              </div>
+            </div>
+
+            <div class="float-badge float-bottom glass-panel" aria-hidden="true">
+              <span class="badge-icon">🖥️</span>
+              <div>
+                <strong data-i18n="float_2_title">本地 / 远程控电脑</strong>
+                <small class="mono">Cmd/Ctrl+Shift+Esc</small>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="services-section" aria-labelledby="services-title">
+        <div class="wrap">
+          <div class="services-bar glass-panel reveal">
+            <h2 id="services-title" data-i18n="services_title">内置支持与生态</h2>
+            <ul class="service-pills">
+              <li><img src="./assets/muse.png" width="20" height="20" alt="" /><span>Muse · Meta</span></li>
+              <li><img src="./assets/hark.svg" width="20" height="20" alt="" /><span>Hark</span></li>
+              <li><img src="./assets/cue.png" width="20" height="20" alt="" /><span>Cue · Manus</span></li>
+              <li><img src="./assets/xiaodou.png" width="20" height="20" alt="" /><span>小豆 · 豆包</span></li>
+              <li><img src="./assets/dot.png" width="20" height="20" alt="" /><span>ChatGPT · Dot</span></li>
+              <li class="pill-text"><span class="dot-tag"></span><span>Instinct</span></li>
+              <li class="pill-text"><span class="dot-tag"></span><span>Grok Bot</span></li>
+              <li class="pill-text"><span class="dot-tag accent"></span><span data-i18n="service_ext">内置大脑 / API / CLI / 自定义站点</span></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="section showcase-section" id="showcase" aria-labelledby="showcase-title">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <p class="kicker" data-i18n="showcase_kicker">一窗多境 · 实景预览</p>
+            <h2 id="showcase-title" data-i18n="showcase_title">登录态、额度、群聊与代理，一屏尽览</h2>
+          </div>
+
+          <div class="showcase-shell glass-panel reveal" style="--delay: 80ms">
+            <div class="segmented-tabs" role="tablist" aria-label="功能界面预览" data-tab-group="showcase">
+              <div class="tab-slider" id="showcase-slider" aria-hidden="true"></div>
+              <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab="group" data-i18n="tab_group">多 AI 群聊编排</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="overview" data-i18n="tab_overview">账号总览与额度</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="proxy" data-i18n="tab_proxy">四端代理池</button>
+              <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="roles" data-i18n="tab_roles">Cue 多角色隔离</button>
+            </div>
+
+            <div class="showcase-stage">
+              <div class="showcase-info">
+                <span class="showcase-tag mono" id="showcase-badge">GROUP ORCHESTRATION</span>
+                <h3 id="showcase-heading" data-i18n="sc_group_title">把多个平台 AI 拉进同一个群，分工协作</h3>
+                <p id="showcase-copy" data-i18n="sc_group_desc">
+                  支持并行讨论、评审流、A2A 接力与指挥官派活（1–3 轮）四种协作模式。通过 @成员、@渠道、@全体精准点名，混编网页、协议直连、内置大脑与外部 API/CLI，附带多页 PDF 在线渲染与富媒体预览。
+                </p>
+                <ul class="showcase-points" id="showcase-points">
+                  <li data-i18n="sc_group_p1">按渠道自动挑选剩余额度最高账号，失败自动冷却切换</li>
+                  <li data-i18n="sc_group_p2">共享上下文、技能（Skills）、沉淀本轮结论与新话题隔离</li>
+                  <li data-i18n="sc_group_p3">自定义服务平台与群聊列表排序，支持拖拽上传附件</li>
+                </ul>
+              </div>
+
+              <figure class="showcase-frame">
+                <img
+                  id="showcase-image"
+                  src="./assets/desktop-group-chat.png"
+                  width="2480"
+                  height="1600"
+                  alt="多 AI 群聊编排界面预览"
+                  loading="lazy"
+                />
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section capabilities-section" id="capabilities" aria-labelledby="cap-title">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <p class="kicker" data-i18n="cap_kicker">v0.7.0 核心能力矩阵</p>
+            <h2 id="cap-title" data-i18n="cap_title">不止是多开切号，更是一套智能体底座</h2>
+          </div>
+
+          <div class="bento-grid">
+            <article class="bento-card bento-wide glass-panel sheen-card reveal">
+              <div class="card-top">
+                <span class="card-badge" data-i18n="b1_badge">内置大脑 & Computer Use</span>
+                <span class="mono card-meta">10 Tools · Local & Remote</span>
+              </div>
+              <h3 data-i18n="b1_title">本地与跨设备远程电脑操控</h3>
+              <p data-i18n="b1_desc">
+                配置 Magpie / OpenAI / OpenRouter / Gemini / DeepSeek / Ollama 作为内置大脑，或直接让 Muse / Hark / Cue 驱动桌面自动化。支持手机经自建实时同步端到端加密远程控电脑并回传文件。
+              </p>
+              <div class="chip-cloud">
+                <span class="mini-glass mono">desktop_ui_tree</span>
+                <span class="mini-glass mono">desktop_screenshot</span>
+                <span class="mini-glass mono">desktop_mouse / keyboard</span>
+                <span class="mini-glass mono">desktop_shell</span>
+                <span class="mini-glass mono">desktop_file</span>
+                <span class="mini-glass mono">desktop_send_file</span>
+              </div>
+            </article>
+
+            <article class="bento-card bento-narrow glass-panel sheen-card reveal" style="--delay: 80ms">
+              <div class="card-top">
+                <span class="card-badge" data-i18n="b2_badge">双向 MCP 桥接</span>
+                <span class="mono card-meta">JSON-RPC 2.0</span>
+              </div>
+              <h3 data-i18n="b2_title">打通 Claude Code 与外部 MCP</h3>
+              <p data-i18n="b2_desc">
+                对外在 127.0.0.1 启动带 Bearer Token 鉴权的本地 HTTP MCP Server，一键复制配置供编码代理调用；对内支持 Stdio / HTTP 接入 Playwright、文件系统等外部 MCP 服务。
+              </p>
+              <div class="code-pill mono">http://127.0.0.1:PORT/mcp</div>
+            </article>
+
+            <article class="bento-card bento-narrow glass-panel sheen-card reveal">
+              <div class="card-top">
+                <span class="card-badge" data-i18n="b3_badge">四端代理池</span>
+                <span class="mono card-meta">Embedded sing-box</span>
+              </div>
+              <h3 data-i18n="b3_title">全端代理池与动态换 IP</h3>
+              <p data-i18n="b3_desc">
+                桌面与 iOS / Android 均内置原生 sing-box，支持 Clash/Base64 订阅、IPv6、绕过系统 TUN、Resin {account}/{session}/{rand} 动态换 IP 与前置线路二级链式代理。
+              </p>
+              <div class="chip-cloud">
+                <span class="mini-glass">HTTP / HTTPS / SOCKS5</span>
+                <span class="mini-glass">IPv6</span>
+                <span class="mini-glass" data-i18n="b3_chip">一键换 IP</span>
+              </div>
+            </article>
+
+            <article class="bento-card bento-wide glass-panel sheen-card reveal" style="--delay: 80ms">
+              <div class="card-top">
+                <span class="card-badge" data-i18n="b4_badge">生态扩展 & 零知识同步</span>
+                <span class="mono card-meta">WebSocket · WebDAV · IM</span>
+              </div>
+              <h3 data-i18n="b4_title">伴侣扩展、外部通道与实时同步</h3>
+              <p data-i18n="b4_desc">
+                内置 Chrome / Edge 侧栏伴侣扩展（自动热更新与网页自动化）；支持微信 iLink 扫码与 QQ 机器人随时远程对话；提供局域网扫码、Docker / Cloudflare Workers 一键自建实时同步、WebDAV 与 AI 可读写 Markdown 全局笔记本。
+              </p>
+              <div class="chip-cloud">
+                <span class="mini-glass" data-i18n="b4_c1">Chrome / Edge 扩展</span>
+                <span class="mini-glass" data-i18n="b4_c2">微信 iLink / QQ 机器人</span>
+                <span class="mini-glass" data-i18n="b4_c3">Docker / CF Workers 同步</span>
+                <span class="mini-glass" data-i18n="b4_c4">AI 全局笔记本</span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section guide-hub-section" id="guide" aria-labelledby="guide-title">
+        <div class="wrap">
+          <div class="guide-hub-head reveal">
+            <div class="section-head" style="margin-bottom: 0">
+              <p class="kicker" data-i18n="guide_kicker">功能介绍与图文使用教程</p>
+              <h2 id="guide-title" data-i18n="guide_title">6 大模块 × 18 节实机图文手册</h2>
+            </div>
+            <a class="btn btn-primary" href="./guide.html" data-i18n="guide_open_page">打开完整图文教程 →</a>
+          </div>
+
+          <div class="guide-hub-grid reveal" style="--delay: 80ms">
+            <a class="guide-hub-card glass-panel" href="./guide.html#accounts">
+              <div class="hub-card-top">
+                <span class="step-num mono">01</span>
+                <span class="hub-arrow" aria-hidden="true">↗</span>
+              </div>
+              <h3 data-i18n="gt_accounts">账号登录与 Cookie</h3>
+              <p data-i18n="hub_c1_desc">系统容器隔离、ChatGPT Dot OAuth / 小豆直连、单双域 Cookie 导入与常规设置。</p>
+            </a>
+
+            <a class="guide-hub-card glass-panel" href="./guide.html#group">
+              <div class="hub-card-top">
+                <span class="step-num mono">02</span>
+                <span class="hub-arrow" aria-hidden="true">↗</span>
+              </div>
+              <h3 data-i18n="gt_group">多 AI 群聊与 Cue 角色</h3>
+              <p data-i18n="hub_c2_desc">并行 / 评审 / A2A / 指挥官 4 种编排、@渠道自动切号、多页 PDF 与 Cue 角色绑定。</p>
+            </a>
+
+            <a class="guide-hub-card glass-panel" href="./guide.html#proxy">
+              <div class="hub-card-top">
+                <span class="step-num mono">03</span>
+                <span class="hub-arrow" aria-hidden="true">↗</span>
+              </div>
+              <h3 data-i18n="gt_proxy">四端代理池与独立 IP</h3>
+              <p data-i18n="hub_c3_desc">四端内置 sing-box 订阅池、二级前置中转、Resin 动态换 IP 与 Clash Verge 分流脚本。</p>
+            </a>
+
+            <a class="guide-hub-card glass-panel" href="./guide.html#sync">
+              <div class="hub-card-top">
+                <span class="step-num mono">04</span>
+                <span class="hub-arrow" aria-hidden="true">↗</span>
+              </div>
+              <h3 data-i18n="gt_sync">多端同步与移动端</h3>
+              <p data-i18n="hub_c4_desc">局域网扫码直传、CF 加密中转、Docker / CF 自建实时同步、WebDAV 与 .maam 快照。</p>
+            </a>
+
+            <a class="guide-hub-card glass-panel" href="./guide.html#brain">
+              <div class="hub-card-top">
+                <span class="step-num mono">05</span>
+                <span class="hub-arrow" aria-hidden="true">↗</span>
+              </div>
+              <h3 data-i18n="gt_brain">大脑 · 控电脑 · MCP</h3>
+              <p data-i18n="hub_c5_desc">6 大模型预设、10 项桌面操控工具与急停、手机远程控电脑、双向 MCP 桥接配置。</p>
+            </a>
+
+            <a class="guide-hub-card glass-panel" href="./guide.html#ecosystem">
+              <div class="hub-card-top">
+                <span class="step-num mono">06</span>
+                <span class="hub-arrow" aria-hidden="true">↗</span>
+              </div>
+              <h3 data-i18n="gt_ecosystem">伴侣扩展 · 通道 · 笔记</h3>
+              <p data-i18n="hub_c6_desc">Chrome / Edge 伴侣扩展配对与热更新、微信 iLink / QQ 机器人、AI 全局笔记本。</p>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section class="section security-section" id="security" aria-labelledby="security-title">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <p class="kicker" data-i18n="sec_kicker">安全与隐私架构</p>
+            <h2 id="security-title" data-i18n="sec_title">你的账号凭据，始终只留在本地掌控</h2>
+          </div>
+
+          <div class="trust-grid">
+            <article class="trust-card glass-panel reveal">
+              <div class="trust-num mono">01</div>
+              <h3 data-i18n="sec_1_t">系统原生容器隔离</h3>
+              <p data-i18n="sec_1_d">macOS / iOS 使用独立 UUID WKWebsiteDataStore，Windows 使用独立 WebView2 目录，Android 使用 MULTI_PROFILE，彻底隔离 Cookie 与存储。</p>
+            </article>
+
+            <article class="trust-card glass-panel reveal" style="--delay: 70ms">
+              <div class="trust-num mono">02</div>
+              <h3 data-i18n="sec_2_t">零知识 AES-256-GCM</h3>
+              <p data-i18n="sec_2_d">局域网直传、可选中转与自建同步服务全程本地端到端加密，密钥仅存在于二维码片段或你的口令中，服务端只存密文。</p>
+            </article>
+
+            <article class="trust-card glass-panel reveal" style="--delay: 140ms">
+              <div class="trust-num mono">03</div>
+              <h3 data-i18n="sec_3_t">分级审批与一键急停</h3>
+              <p data-i18n="sec_3_d">电脑操控与浏览器自动化内置安全黑名单，涉及 Shell、写文件、付款与删除等高危操作强制人工确认，按 Cmd/Ctrl+Shift+Esc 即刻急停。</p>
+            </article>
+
+            <article class="trust-card glass-panel reveal" style="--delay: 210ms">
+              <div class="trust-num mono">04</div>
+              <h3 data-i18n="sec_4_t">开源可审计与哈希校验</h3>
+              <p data-i18n="sec_4_d">基于 Apache-2.0 协议全部开源，GitHub Actions 透明构建四端产物，应用内覆盖更新均通过 SHA-256 哈希校验。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section download-section" id="download" aria-labelledby="download-title">
+        <div class="wrap">
+          <div class="download-vault glass-panel reveal">
+            <div class="download-head">
+              <div>
+                <p class="kicker" data-i18n="dl_kicker">立即体验</p>
+                <h2 id="download-title" data-i18n="dl_title">下载叠号全平台安装包</h2>
+                <p class="download-sub" data-i18n="dl_sub">覆盖升级完整保留已有账号与登录态，自动匹配当前设备推荐包。</p>
+              </div>
+              <div class="download-links">
+                <a
+                  class="btn btn-glass"
+                  href="https://github.com/ldjx7/multi-agent-account-manager/releases"
+                  target="_blank"
+                  rel="noreferrer"
+                  data-i18n="dl_releases"
+                >
+                  全部发布记录 →
+                </a>
+              </div>
+            </div>
+
+            <ul class="download-grid">
+              <li class="dl-card glass-subcard" data-os="macos">
+                <div class="dl-card-top">
+                  <span class="dl-ext mono">DMG</span>
+                  <span class="dl-rec-badge" data-i18n="dl_rec">推荐</span>
+                </div>
+                <h3>macOS</h3>
+                <p data-i18n="dl_macos_req">macOS 14+ · Apple Silicon & Intel 通用包</p>
+                <a
+                  class="btn btn-primary dl-btn"
+                  href="https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/account-manager-macos-universal.dmg"
+                  data-i18n="dl_macos_btn"
+                >
+                  下载 DMG
+                </a>
+              </li>
+
+              <li class="dl-card glass-subcard" data-os="windows">
+                <div class="dl-card-top">
+                  <span class="dl-ext mono">EXE</span>
+                  <span class="dl-rec-badge" data-i18n="dl_rec">推荐</span>
+                </div>
+                <h3>Windows</h3>
+                <p data-i18n="dl_win_req">Windows 10 / 11 · x64 安装程序</p>
+                <a
+                  class="btn btn-primary dl-btn"
+                  href="https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/account-manager-windows-x64-setup.exe"
+                  data-i18n="dl_win_btn"
+                >
+                  下载安装包
+                </a>
+              </li>
+
+              <li class="dl-card glass-subcard" data-os="android">
+                <div class="dl-card-top">
+                  <span class="dl-ext mono">APK</span>
+                  <span class="dl-rec-badge" data-i18n="dl_rec">推荐</span>
+                </div>
+                <h3>Android</h3>
+                <p data-i18n="dl_android_req">Android 7.0+ · 通用 ABI（内置 sing-box）</p>
+                <a
+                  class="btn btn-primary dl-btn"
+                  href="https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/account-manager-android-universal-release.apk"
+                  data-i18n="dl_android_btn"
+                >
+                  下载 APK
+                </a>
+              </li>
+
+              <li class="dl-card glass-subcard" data-os="ios">
+                <div class="dl-card-top">
+                  <span class="dl-ext mono">IPA</span>
+                  <span class="dl-rec-badge" data-i18n="dl_rec">推荐</span>
+                </div>
+                <h3>iOS</h3>
+                <p data-i18n="dl_ios_req">iOS 17+ · 未签名 IPA（需自签，内置 sing-box）</p>
+                <a
+                  class="btn btn-primary dl-btn"
+                  href="https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/account-manager-ios-unsigned.ipa"
+                  data-i18n="dl_ios_btn"
+                >
+                  下载 IPA
+                </a>
+              </li>
+            </ul>
+
+            <div class="ext-bar glass-subcard">
+              <div class="ext-info">
+                <span class="dl-ext mono">ZIP</span>
+                <div>
+                  <strong data-i18n="dl_ext_title">Chrome / Edge 浏览器伴侣扩展</strong>
+                  <p data-i18n="dl_ext_desc">侧边栏多账号问答与网页自动化，客户端内也可一键准备扩展目录并自动热更新。</p>
+                </div>
+              </div>
+              <div class="ext-actions">
+                <a
+                  class="btn btn-glass"
+                  href="https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/account-manager-browser-extension.zip"
+                  data-i18n="dl_ext_btn"
+                >
+                  下载扩展 ZIP
+                </a>
+                <a
+                  class="btn btn-glass"
+                  href="https://deploy.workers.cloudflare.com/?url=https://github.com/ldjx7/multi-agent-account-manager/tree/main/sync-server-cf"
+                  target="_blank"
+                  rel="noreferrer"
+                  data-i18n="dl_cf_btn"
+                >
+                  一键部署 CF 同步服务
+                </a>
+              </div>
+            </div>
+
+            <div class="install-tips">
+              <details class="tip-item glass-subcard">
+                <summary data-i18n="tip_mac_q">macOS 提示「已损坏」或「无法验证开发者」怎么办？</summary>
+                <div class="tip-body">
+                  <p data-i18n="tip_mac_a">请先将「叠号.app」拖入 /Applications 文件夹。因未购买 Apple 付费公证证书，移除隔离属性即可正常打开：</p>
+                  <div class="copy-cmd">
+                    <code class="mono" id="mac-xattr-cmd">xattr -rd com.apple.quarantine /Applications/叠号.app</code>
+                    <button class="copy-btn" type="button" data-copy-target="mac-xattr-cmd" data-i18n="copy">复制</button>
+                  </div>
+                </div>
+              </details>
+
+              <details class="tip-item glass-subcard">
+                <summary data-i18n="tip_win_q">Windows SmartScreen 拦截或 iOS 自签说明</summary>
+                <div class="tip-body">
+                  <p data-i18n="tip_win_a">Windows 首次安装弹出 SmartScreen 时点击「更多信息 → 仍要运行」（需 WebView2 运行时，Win11 自带）；iOS 可用 Sideloadly / SideStore / AltStore 自签并在「设置 → 通用 → VPN 与设备管理」信任证书。</p>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section community-faq-section" id="faq" aria-labelledby="faq-section-title">
+        <div class="wrap">
+          <div class="section-head reveal">
+            <p class="kicker" data-i18n="faq_kicker">常见问题与社群</p>
+            <h2 id="faq-section-title" data-i18n="faq_title">常见问题与交流群</h2>
+          </div>
+
+          <div class="community-faq-grid">
+            <div class="faq-col reveal">
+              <div class="faq-stack">
+                <details class="faq-item glass-panel" open>
+                  <summary data-i18n="faq_1_q">叠号使用什么账号？收费吗？</summary>
+                  <p data-i18n="faq_1_a">叠号完全开源免费（Apache-2.0），你在叠号中登录自己的各平台 AI 服务账号或配置自有 API Key，订阅与额度由对应服务提供。</p>
+                </details>
+
+                <details class="faq-item glass-panel">
+                  <summary data-i18n="faq_2_q">不配置「内置大脑」也能用电脑操控吗？</summary>
+                  <p data-i18n="faq_2_a">可以。开启电脑控制后，Muse、Hark、Cue 等协议/网页 AI 助手同样可以直接调用桌面操控工具，不强制要求配置第三方大模型 API。</p>
+                </details>
+
+                <details class="faq-item glass-panel">
+                  <summary data-i18n="faq_3_q">手机端也能给不同账号配独立代理吗？</summary>
+                  <p data-i18n="faq_3_a">支持。iOS 与 Android 均已内置原生 sing-box 引擎，可导入机场订阅、单账号绑定独立节点或配置 HTTP / HTTPS / SOCKS5 代理。</p>
+                </details>
+
+                <details class="faq-item glass-panel">
+                  <summary data-i18n="faq_4_q">如何自建零知识跨端实时同步？</summary>
+                  <p data-i18n="faq_4_a">支持 Docker 一键运行 ghcr.io/ldjx7/diehao-sync-server:latest，或点击上方按钮一键部署到 Cloudflare Workers；也支持局域网扫码直传与 WebDAV。</p>
+                </details>
+
+                <details class="faq-item glass-panel">
+                  <summary data-i18n="faq_5_q">遇到 Bug 或想许愿新平台怎么反馈？</summary>
+                  <p data-i18n="faq_5_a">欢迎加入右侧交流群反馈，或在 GitHub Issues 提交版本号、系统信息与复现步骤。</p>
+                </details>
+              </div>
+            </div>
+
+            <aside class="community-col reveal" style="--delay: 80ms" aria-labelledby="community-title">
+              <div class="community-card glass-panel">
+                <div class="community-card-head">
+                  <h3 id="community-title" data-i18n="comm_title">交流群</h3>
+                  <span class="community-pill mono">Open Source</span>
+                </div>
+                <p class="community-desc" data-i18n="comm_desc">问题反馈 · 许愿新平台适配 · 交流多账号与智能体玩法</p>
+
+                <a class="x-spotlight" href="https://x.com/ldjx_7" target="_blank" rel="noreferrer">
+                  <span class="x-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                    </svg>
+                  </span>
+                  <span class="x-meta">
+                    <strong>X · <span class="mono">@ldjx_7</span></strong>
+                    <small data-i18n="comm_x_desc">关注作者动态、版本预告与新功能分享</small>
+                  </span>
+                  <span class="x-arrow" aria-hidden="true">↗</span>
+                </a>
+
+                <div class="group-rows">
+                  <div class="group-row glass-subcard">
+                    <div class="group-row-info">
+                      <strong data-i18n="comm_qq">QQ 交流群</strong>
+                      <button class="qq-copy mono" type="button" data-copy-text="1134249277" title="点击复制群号">
+                        1134249277
+                      </button>
+                    </div>
+                    <button class="qr-toggle-btn" type="button" data-qr-toggle="qq" aria-expanded="false" data-i18n="comm_show_qr">
+                      查看二维码
+                    </button>
+                  </div>
+
+                  <div class="group-row glass-subcard">
+                    <div class="group-row-info">
+                      <strong data-i18n="comm_wechat">微信交流群</strong>
+                      <small data-i18n="comm_wechat_tip">扫码加好友拉群</small>
+                    </div>
+                    <button class="qr-toggle-btn" type="button" data-qr-toggle="wechat" aria-expanded="false" data-i18n="comm_show_qr">
+                      查看二维码
+                    </button>
+                  </div>
+                </div>
+
+                <div class="qr-drawer glass-subcard" id="qr-drawer" hidden>
+                  <div class="qr-drawer-head">
+                    <strong id="qr-drawer-title"></strong>
+                    <button class="qr-close-btn" id="qr-drawer-close" type="button" aria-label="关闭二维码">×</button>
+                  </div>
+                  <img id="qr-drawer-img" src="" width="200" height="200" alt="" />
+                </div>
+
+                <div class="community-links">
+                  <a class="btn btn-glass" href="https://t.me/+MvesIGdQFGxiODk9" target="_blank" rel="noreferrer">Telegram</a>
+                  <a class="btn btn-glass" href="https://github.com/ldjx7/multi-agent-account-manager/discussions" target="_blank" rel="noreferrer">Discussions</a>
+                  <a class="btn btn-glass" href="https://linux.do/" target="_blank" rel="noreferrer">LINUX DO</a>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-glass glass-panel">
+          <a class="brand" href="./" aria-label="叠号首页">
+            <img src="./assets/app-logo.svg" width="26" height="26" alt="" />
+            <span class="brand-name" data-i18n="brand">叠号</span>
+            <span class="footer-sub" data-i18n="footer_sub">Multi-Agent Account Manager</span>
+          </a>
+
+          <nav aria-label="页脚链接">
+            <a href="https://github.com/ldjx7/multi-agent-account-manager" target="_blank" rel="noreferrer">GitHub</a>
+            <a href="https://x.com/ldjx_7" target="_blank" rel="noreferrer">X</a>
+            <a href="https://github.com/ldjx7/multi-agent-account-manager/releases" target="_blank" rel="noreferrer" data-i18n="footer_releases">发布记录</a>
+            <a href="https://github.com/ldjx7/multi-agent-account-manager/issues" target="_blank" rel="noreferrer" data-i18n="footer_issues">问题反馈</a>
+            <a href="https://github.com/ldjx7/multi-agent-account-manager/blob/main/LICENSE" target="_blank" rel="noreferrer">Apache-2.0</a>
+          </nav>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

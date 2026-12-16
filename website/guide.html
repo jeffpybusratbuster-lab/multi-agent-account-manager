@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="叠号（Multi-Agent Account Manager）完整功能介绍与图文使用教程：多账号隔离、Cookie 导入、多 AI 群聊编排、Cue 多角色、四端代理池、多端零知识同步、内置大脑、本地/远程电脑操控与双向 MCP 桥接。"
+    />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="功能介绍与图文使用教程 · 叠号" />
+    <meta
+      property="og:description"
+      content="详尽图文操作指引，手把手带你上手叠号全部核心功能与进阶玩法。"
+    />
+    <meta property="og:image" content="./assets/desktop-v05-overview.png" />
+    <meta name="theme-color" content="#eaf1fc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#070d1a" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="./assets/app-logo.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>功能介绍与图文使用教程 · 叠号</title>
+  </head>
+  <body class="guide-page">
+    <div class="ambient-scene" aria-hidden="true">
+      <div class="orb orb-1"></div>
+      <div class="orb orb-2"></div>
+      <div class="orb orb-3"></div>
+      <div class="grain-layer"></div>
+    </div>
+
+    <a class="skip-link" href="#guide-main" data-i18n="skip">跳到主要内容</a>
+
+    <header class="site-header">
+      <div class="wrap">
+        <div class="header-glass glass-panel">
+          <a class="brand" href="./" aria-label="返回叠号首页">
+            <img src="./assets/app-logo.svg" width="32" height="32" alt="" />
+            <span class="brand-name" data-i18n="brand">叠号</span>
+            <span class="version-pill mono" data-i18n="guide_badge">图文教程</span>
+          </a>
+
+          <nav class="site-nav" aria-label="教程页导航">
+            <a href="./" data-i18n="nav_home">返回首页</a>
+            <a href="#accounts" data-i18n="nav_c1">账号与登录</a>
+            <a href="#group" data-i18n="nav_c2">群聊与角色</a>
+            <a href="#proxy" data-i18n="nav_c3">代理池</a>
+            <a href="#sync" data-i18n="nav_c4">多端同步</a>
+            <a href="#brain" data-i18n="nav_c5">大脑与控电脑</a>
+            <a href="#ecosystem" data-i18n="nav_c6">扩展与通道</a>
+          </nav>
+
+          <div class="header-actions">
+            <button
+              class="icon-pill"
+              id="lang-toggle"
+              type="button"
+              aria-label="切换语言"
+              title="中文 / English"
+            >
+              EN
+            </button>
+            <button
+              class="icon-pill"
+              id="theme-toggle"
+              type="button"
+              aria-label="切换浅色或深色主题"
+              title="切换主题"
+            >
+              <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+              <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            </button>
+            <a
+              class="icon-pill x-nav-pill"
+              href="https://x.com/ldjx_7"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="X (@ldjx_7)"
+              title="X · @ldjx_7"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+              </svg>
+            </a>
+            <a
+              class="github-pill"
+              href="./#download"
+              data-i18n="nav_download_btn"
+            >
+              下载安装包
+            </a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main id="guide-main">
+      <section class="doc-hero">
+        <div class="wrap">
+          <div class="doc-hero-card glass-panel">
+            <div class="doc-hero-top">
+              <div class="eyebrow-pill glass-chip">
+                <span class="pulse-dot" aria-hidden="true"></span>
+                <span data-i18n="doc_kicker">叠号 v0.7.0 完整使用手册 · 实机图文指引</span>
+              </div>
+              <a class="btn btn-glass doc-back-btn" href="./" data-i18n="back_home">← 返回官网首页</a>
+            </div>
+
+            <h1 data-i18n="doc_title">功能介绍与完整图文使用教程</h1>
+            <p class="doc-hero-desc" data-i18n="doc_desc">
+              涵盖全部 6 大核心模块与 18 个实战小节：从首次装机、多账号容器隔离与 Cookie 导入，到多 AI 群聊编排、Cue 角色隔离、四端 sing-box 代理池、零知识跨端实时同步、本地/远程电脑操控与双向 MCP 桥接。点击任意截图即可放大查看细节。
+            </p>
+
+            <div class="doc-quick-links" id="doc-quick-links"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="doc-body-section">
+        <div class="wrap">
+          <div class="doc-shell">
+            <aside class="doc-toc glass-panel" aria-label="教程目录">
+              <div class="doc-toc-head">
+                <strong data-i18n="toc_title">目录导航</strong>
+                <span class="mono" data-i18n="toc_meta">6 章 · 18 节</span>
+              </div>
+              <nav class="doc-toc-nav" id="doc-toc-nav"></nav>
+            </aside>
+
+            <div class="doc-article" id="doc-article"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-glass glass-panel">
+          <a class="brand" href="./" aria-label="叠号首页">
+            <img src="./assets/app-logo.svg" width="26" height="26" alt="" />
+            <span class="brand-name" data-i18n="brand">叠号</span>
+            <span class="footer-sub" data-i18n="footer_sub">Multi-Agent Account Manager</span>
+          </a>
+
+          <nav aria-label="页脚链接">
+            <a href="./" data-i18n="nav_home">返回首页</a>
+            <a href="./#download" data-i18n="nav_download_btn">下载安装包</a>
+            <a href="https://github.com/ldjx7/multi-agent-account-manager" target="_blank" rel="noreferrer">GitHub</a>
+            <a href="https://x.com/ldjx_7" target="_blank" rel="noreferrer">X</a>
+            <a href="./#faq" data-i18n="footer_community">交流群</a>
+          </nav>
+        </div>
+      </div>
+    </footer>
+
+    <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="图片放大预览">
+      <div class="lightbox-backdrop" id="lightbox-backdrop"></div>
+      <div class="lightbox-dialog glass-panel">
+        <div class="lightbox-head">
+          <span id="lightbox-caption"></span>
+          <button class="qr-close-btn" id="lightbox-close" type="button" aria-label="关闭预览">×</button>
+        </div>
+        <img id="lightbox-img" src="" alt="" />
+      </div>
+    </div>
+
+    <script src="./guide.js" defer></script>
+  </body>
+</html>

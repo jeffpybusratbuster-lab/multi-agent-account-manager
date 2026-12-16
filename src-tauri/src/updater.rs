@@ -12,6 +12,38 @@ const GITHUB_LATEST_API_URL: &str =
   "https://api.github.com/repos/ldjx7/multi-agent-account-manager/releases/latest";
 const RELEASES_PAGE_URL: &str =
   "https://github.com/ldjx7/multi-agent-account-manager/releases";
+const RAW_SERVER_URL: &str = match option_env!("DIEHAO_SERVER_URL") {
+  Some(v) => v,
+  None => "",
+};
+
+fn is_allowed_http_loopback(url: &Url) -> bool {
+  url.scheme() == "http"
+    && url
+      .host_str()
+      .is_some_and(|h| h.eq_ignore_ascii_case("127.0.0.1") || h.eq_ignore_ascii_case("localhost"))
+}
+
+fn server_releases_url() -> Option<String> {
+  let clean = RAW_SERVER_URL.trim().trim_end_matches('/');
+  let parsed = Url::parse(clean).ok()?;
+  if parsed.scheme() == "https" || is_allowed_http_loopback(&parsed) {
+    Some(format!("{clean}/v1/releases/latest"))
+  } else {
+    None
+  }
+}
+
+fn is_allowed_server_host(host: &str) -> bool {
+  let clean = RAW_SERVER_URL.trim();
+  if clean.is_empty() {
+    return false;
+  }
+  Url::parse(clean)
+    .ok()
+    .and_then(|u| u.host_str().map(|h| h.eq_ignore_ascii_case(host)))
+    .unwrap_or(false)
+}
 
 static UPDATE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
@@ -170,11 +202,11 @@ fn is_allowed_github_host(host: &str) -> bool {
 
 fn validate_download_url(raw: &str) -> Result<Url, String> {
   let parsed = Url::parse(raw.trim()).map_err(|_| "Invalid update package download URL".to_string())?;
-  if parsed.scheme() != "https" {
+  if parsed.scheme() != "https" && !is_allowed_http_loopback(&parsed) {
     return Err("Update packages can only be downloaded over HTTPS".to_string());
   }
   let host = parsed.host_str().ok_or_else(|| "The update URL is missing a host name".to_string())?;
-  if !is_allowed_github_host(host) {
+  if !is_allowed_github_host(host) && !is_allowed_server_host(host) {
     return Err(format!("Unsupported update source host: {host}"));
   }
   Ok(parsed)
@@ -325,36 +357,62 @@ async fn fetch_text_with_status(
   }
 }
 
+fn manifest_to_update_result(
+  _app: &AppHandle,
+  current_version: &str,
+  platform_key: &str,
+  manifest: LatestManifest,
+) -> Option<UpdateCheckResult> {
+  let latest_version = clean_version(&manifest.version).to_string();
+  if latest_version.is_empty() {
+    return None;
+  }
+  let asset = manifest.platforms.get(platform_key);
+  let has_update = is_newer_version(current_version, &latest_version);
+  Some(UpdateCheckResult {
+    current_version: current_version.to_string(),
+    latest_version,
+    has_update,
+    release_notes: manifest.notes,
+    pub_date: manifest.pub_date,
+    download_url: asset.map(|a| a.url.clone()),
+    sha256: asset.and_then(|a| extract_sha256_digest(a.sha256.as_deref())),
+    filename: asset.and_then(|a| a.filename.clone()),
+    size: asset.and_then(|a| a.size),
+    release_page_url: manifest
+      .release_page_url
+      .unwrap_or_else(|| RELEASES_PAGE_URL.to_string()),
+  })
+}
+
 pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, String> {
   let current_version = app.package_info().version.to_string();
   let platform_key = crate::platform::current_platform_name();
   let user_agent = format!("multi-agent-account-manager/{current_version}");
 
+  if let Some(srv_url) = server_releases_url() {
+    if let Ok((200..=299, body)) =
+      fetch_text_with_status(app, &srv_url, &user_agent, Some("application/json")).await
+    {
+      if let Ok(val) = serde_json::from_str::<serde_json::Value>(&body) {
+        let manifest_val = val.get("manifest").cloned().unwrap_or(val);
+        if let Ok(manifest) = serde_json::from_value::<LatestManifest>(manifest_val) {
+          if let Some(res) = manifest_to_update_result(app, &current_version, platform_key, manifest)
+          {
+            return Ok(res);
+          }
+        }
+      }
+    }
+  }
+
   if let Ok((200..=299, body)) =
     fetch_text_with_status(app, LATEST_MANIFEST_URL, &user_agent, Some("application/json")).await
   {
     if let Ok(manifest) = serde_json::from_str::<LatestManifest>(&body) {
-      let latest_version = clean_version(&manifest.version).to_string();
-      let asset = manifest.platforms.get(platform_key);
-      let has_update = is_newer_version(&current_version, &latest_version);
-      return Ok(UpdateCheckResult {
-        current_version,
-        latest_version: if latest_version.is_empty() {
-          app.package_info().version.to_string()
-        } else {
-          latest_version
-        },
-        has_update,
-        release_notes: manifest.notes,
-        pub_date: manifest.pub_date,
-        download_url: asset.map(|a| a.url.clone()),
-        sha256: asset.and_then(|a| extract_sha256_digest(a.sha256.as_deref())),
-        filename: asset.and_then(|a| a.filename.clone()),
-        size: asset.and_then(|a| a.size),
-        release_page_url: manifest
-          .release_page_url
-          .unwrap_or_else(|| RELEASES_PAGE_URL.to_string()),
-      });
+      if let Some(res) = manifest_to_update_result(app, &current_version, platform_key, manifest) {
+        return Ok(res);
+      }
     }
   }
 
@@ -974,13 +1032,13 @@ struct RemoteCommunityConfig {
 
 fn fallback_community_qr() -> CommunityQrInfo {
   CommunityQrInfo {
-    title: "加入「叠号」AI交流群".to_string(),
-    subtitle: "问题反馈 · 许愿新 AI 平台适配 · 交流多账号玩法".to_string(),
+    title: "Join the Wasis AI community".to_string(),
+    subtitle: "Feedback · Request new AI platform support · Multi-account tips".to_string(),
     qr_data_url: None,
     wechat_qr_data_url: None,
     wechat_id: "1134249277".to_string(),
     telegram_url: COMMUNITY_TELEGRAM_URL.to_string(),
-    group_tip: "可扫码加入 QQ 群（群号 1134249277）或微信群，也可直接加入 Telegram 群组。".to_string(),
+    group_tip: "Scan to join the QQ group (1134249277) or WeChat group, or join the Telegram group directly.".to_string(),
     github_url: COMMUNITY_DISCUSSIONS_URL.to_string(),
     updated_at: None,
     source: "fallback".to_string(),

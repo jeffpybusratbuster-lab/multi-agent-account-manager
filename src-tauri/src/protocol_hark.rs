@@ -1,6 +1,6 @@
 use crate::protocol_client::{
   build_protocol_http_client, fetch_media_as_data_url, DirectUploadAttachment, ProtocolOutcome,
-  ProtocolReply,
+  ProtocolReply, SubmissionCheckpoint,
 };
 use crate::storage::{DirectApprovalOption, DirectApprovalRequest, GroupMediaAttachment, QuotaDetail};
 use base64::Engine as _;
@@ -29,6 +29,7 @@ struct HarkMsgState {
   job_status: String,
   error: Option<String>,
   artifacts: Vec<Value>,
+  attachments: Vec<Value>,
   pending_approval: Option<DirectApprovalRequest>,
 }
 
@@ -500,10 +501,22 @@ fn extract_hark_pending_approval_inner(
             if let Some(choices) = req_obj.get("choices").and_then(|v| v.as_array()) {
               for ch in choices {
                 if let Some(s) = ch.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                  let low = s.to_ascii_lowercase();
+                  let destructive = low.contains("deny")
+                    || low.contains("reject")
+                    || low.contains("decline")
+                    || low.contains("block")
+                    || low.contains("cancel")
+                    || low.contains("never")
+                    || s.contains("拒绝")
+                    || s.contains("不允许")
+                    || s.contains("不批准")
+                    || s.contains("禁止")
+                    || s.contains("取消");
                   options.push(DirectApprovalOption {
                     label: s.to_string(),
                     decision: s.to_string(),
-                    destructive: false,
+                    destructive,
                   });
                 }
               }
@@ -552,6 +565,8 @@ fn extract_hark_pending_approval_inner(
               display_hint,
               message_revision: None,
               allow_always_scope: None,
+              input_mode: None,
+              input_placeholder: None,
               summary,
               options,
             });
@@ -609,6 +624,7 @@ fn upsert_hark_approval_state(
       job_status: "requires_approval".to_string(),
       error: None,
       artifacts: Vec::new(),
+      attachments: Vec::new(),
       pending_approval: Some(req),
     },
   );
@@ -684,8 +700,9 @@ fn apply_hark_frame_val_with_ctx(
                     content: String::new(),
                     is_streaming: false,
                     job_status: "requires_approval".to_string(),
-                    error: Some("Hark 当前操作需要授权或交互确认，请切回「网页端」处理".to_string()),
+                    error: Some("This Hark action needs authorization or interactive confirmation; please switch back to the web version to handle it".to_string()),
                     artifacts: Vec::new(),
+                    attachments: Vec::new(),
                     pending_approval: None,
                   },
                 );
@@ -725,6 +742,9 @@ fn apply_hark_frame_val_with_ctx(
               if let Some(arts) = fields.get("artifacts").and_then(|v| v.as_array()) {
                 existing.artifacts = arts.clone();
               }
+              if let Some(atts) = fields.get("attachments").and_then(|v| v.as_array()) {
+                existing.attachments = atts.clone();
+              }
               if let Some(req) = extracted_approval {
                 existing.pending_approval = Some(req);
               }
@@ -762,14 +782,24 @@ fn apply_hark_frame_val_with_ctx(
                   .get("requestId")
                   .or_else(|| p.get("fields").and_then(|f| f.get("requestId")))
                   .and_then(|v| v.as_str());
-                messages.retain(|_, m| {
+                let mut to_remove = Vec::new();
+                for (k, m) in messages.iter_mut() {
                   let Some(ref pa) = m.pending_approval else {
-                    return true;
+                    continue;
                   };
                   let match_req = rid.is_some_and(|r| pa.approval_id == r);
                   let match_disp = did.is_some_and(|d| pa.dispatch_id.as_deref() == Some(d));
-                  !(match_req || match_disp)
-                });
+                  if match_req || match_disp {
+                    if k.starts_with("hark-approval-") && m.content.trim().is_empty() {
+                      to_remove.push(k.clone());
+                    } else {
+                      m.pending_approval = None;
+                    }
+                  }
+                }
+                for k in to_remove {
+                  messages.remove(&k);
+                }
               }
             }
           }
@@ -826,6 +856,11 @@ fn upsert_hark_msg_with_ctx(
     .and_then(|v| v.as_array())
     .cloned()
     .unwrap_or_default();
+  let attachments = m
+    .get("attachments")
+    .and_then(|v| v.as_array())
+    .cloned()
+    .unwrap_or_default();
   let pending_approval = extract_hark_pending_approval(m, cid, ignored_request_ids);
   messages.insert(
     id.to_string(),
@@ -837,6 +872,7 @@ fn upsert_hark_msg_with_ctx(
       job_status,
       error,
       artifacts,
+      attachments,
       pending_approval,
     },
   );
@@ -865,6 +901,184 @@ fn classify_media_kind(mime: Option<&str>, name_or_url: &str) -> &'static str {
   } else {
     "file"
   }
+}
+
+fn hark_str_field<'a>(item: &'a Value, keys: &[&str]) -> Option<&'a str> {
+  keys
+    .iter()
+    .find_map(|k| item.get(*k).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()))
+}
+
+async fn presign_hark_image_keys(
+  client: &reqwest::Client,
+  cookie_header: &str,
+  keys: &[String],
+) -> HashMap<String, String> {
+  let mut unique_keys = Vec::new();
+  let mut seen = HashSet::new();
+  for k in keys {
+    let trimmed = k.trim();
+    if !trimmed.is_empty() && seen.insert(trimmed.to_string()) {
+      unique_keys.push(trimmed.to_string());
+    }
+  }
+  let mut out = HashMap::new();
+  if unique_keys.is_empty() {
+    return out;
+  }
+  match client
+    .post(format!("{HARK_API_BASE}/images/presign"))
+    .headers(hark_headers(cookie_header))
+    .json(&serde_json::json!({ "keys": unique_keys }))
+    .send()
+    .await
+  {
+    Ok(resp) if resp.status().is_success() => {
+      if let Ok(val) = resp.json::<Value>().await {
+        if let Some(urls) = val.get("urls").and_then(|v| v.as_object()) {
+          for (k, v) in urls {
+            if let Some(u) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+              out.insert(k.clone(), u.to_string());
+            }
+          }
+        }
+        eprintln!("[hark-media] presigned {}/{} keys", out.len(), unique_keys.len());
+      }
+    }
+    Ok(resp) => {
+      eprintln!("[hark-media] POST /images/presign HTTP {}", resp.status().as_u16());
+    }
+    Err(err) => {
+      eprintln!("[hark-media] POST /images/presign err: {}", err);
+    }
+  }
+  out
+}
+
+async fn resolve_hark_media_items(
+  client: &reqwest::Client,
+  proxy_url: Option<&url::Url>,
+  cookie_header: &str,
+  items: &[Value],
+) -> Vec<GroupMediaAttachment> {
+  if items.is_empty() {
+    return Vec::new();
+  }
+  let mut presign_keys = Vec::new();
+  for item in items {
+    let has_direct = hark_str_field(item, &["downloadUrl", "url"]).is_some();
+    if !has_direct {
+      if let Some(k) = hark_str_field(item, &["s3Key", "s3_key"]) {
+        presign_keys.push(k.to_string());
+      }
+    }
+  }
+  let presigned = presign_hark_image_keys(client, cookie_header, &presign_keys).await;
+
+  let mut media = Vec::new();
+  let mut seen_dedup = HashSet::new();
+  for item in items {
+    if media.len() >= 12 {
+      break;
+    }
+    let s3_key = hark_str_field(item, &["s3Key", "s3_key"]);
+    let raw_url = hark_str_field(item, &["downloadUrl", "url"])
+      .or_else(|| s3_key.and_then(|k| presigned.get(k).map(String::as_str)))
+      .or_else(|| {
+        hark_str_field(item, &["previewUrl", "preview_url"]).filter(|u| {
+          u.starts_with("https://") || u.starts_with("http://") || u.starts_with("data:")
+        })
+      });
+    let Some(raw_url) = raw_url else {
+      continue;
+    };
+    let full_url = if raw_url.starts_with("https://")
+      || raw_url.starts_with("http://")
+      || raw_url.starts_with("data:")
+    {
+      raw_url.to_string()
+    } else if raw_url.starts_with('/') {
+      format!("https://app.hark.com{raw_url}")
+    } else {
+      format!("https://app.hark.com/{raw_url}")
+    };
+    let dedup_id = s3_key
+      .map(|k| format!("s3:{k}"))
+      .unwrap_or_else(|| format!("url:{full_url}"));
+    if !seen_dedup.insert(dedup_id) {
+      continue;
+    }
+
+    let mut mime = hark_str_field(item, &["mediaType", "mimeType", "contentType", "mime_type"])
+      .map(ToString::to_string);
+    let name = hark_str_field(item, &["name", "filename", "path"])
+      .map(ToString::to_string)
+      .or_else(|| {
+        s3_key
+          .and_then(|k| k.rsplit('/').next())
+          .filter(|s| !s.is_empty())
+          .map(ToString::to_string)
+      });
+    let mut kind = classify_media_kind(
+      mime.as_deref(),
+      name.as_deref().or(s3_key).unwrap_or(&full_url),
+    );
+    if kind == "file" && s3_key.is_some() {
+      let has_non_image_mime = mime
+        .as_deref()
+        .is_some_and(|m| !m.to_ascii_lowercase().starts_with("image/"));
+      let hint_low = name
+        .as_deref()
+        .or(s3_key)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+      let has_known_non_image_ext = [
+        ".pdf", ".txt", ".md", ".csv", ".json", ".zip", ".doc", ".docx", ".xls", ".xlsx",
+        ".mp3", ".wav", ".ogg",
+      ]
+      .iter()
+      .any(|ext| hint_low.ends_with(ext));
+      if !has_non_image_mime && !has_known_non_image_ext {
+        kind = "image";
+      }
+    }
+
+    let resolved_url = if kind == "image" && !full_url.starts_with("data:") {
+      fetch_media_as_data_url(
+        proxy_url,
+        &crate::providers::ProviderId::hark(),
+        cookie_header,
+        &full_url,
+        mime.as_deref().unwrap_or("image/png"),
+        12 * 1024 * 1024,
+      )
+      .await
+      .unwrap_or(full_url)
+    } else {
+      full_url
+    };
+    if mime.is_none() {
+      if let Some(rest) = resolved_url.strip_prefix("data:") {
+        if let Some((ct, _)) = rest.split_once(";base64,") {
+          let ct = ct.trim();
+          if !ct.is_empty() {
+            mime = Some(ct.to_string());
+          }
+        }
+      }
+    }
+    media.push(GroupMediaAttachment {
+      kind: kind.to_string(),
+      url: resolved_url,
+      mime_type: mime,
+      name,
+      local_path: None,
+      text_preview: None,
+      size_bytes: None,
+      sync_blob_sha256: None,
+    });
+  }
+  media
 }
 
 pub fn parse_hark_cid_from_thread_url(raw: &str) -> Option<String> {
@@ -1046,6 +1260,7 @@ async fn upload_hark_attachments(
 
 async fn poll_hark_reply(
   client: &reqwest::Client,
+  proxy_url: Option<&url::Url>,
   cookie_header: &str,
   cid: &str,
   manager_id: &str,
@@ -1115,51 +1330,8 @@ async fn poll_hark_reply(
           };
         }
         HarkPollDecision::Error(msg) => return ProtocolOutcome::FallbackWebView(msg),
-        HarkPollDecision::Complete(text, artifacts) => {
-          let mut media = Vec::new();
-          for art in &artifacts {
-            let raw_url = art
-              .get("downloadUrl")
-              .and_then(|v| v.as_str())
-              .unwrap_or("");
-            if raw_url.is_empty() {
-              continue;
-            }
-            let full_url = if raw_url.starts_with("http") {
-              raw_url.to_string()
-            } else {
-              format!("https://app.hark.com{raw_url}")
-            };
-            let mime = art
-              .get("mimeType")
-              .and_then(|v| v.as_str())
-              .map(ToString::to_string);
-            let name = art
-              .get("name")
-              .or_else(|| art.get("path"))
-              .and_then(|v| v.as_str())
-              .map(ToString::to_string);
-            let kind = classify_media_kind(mime.as_deref(), name.as_deref().unwrap_or(&full_url));
-            let resolved_url = if kind == "image" {
-              fetch_media_as_data_url(
-                client,
-                cookie_header,
-                &full_url,
-                mime.as_deref().unwrap_or("image/png"),
-                4 * 1024 * 1024,
-              )
-              .await
-              .unwrap_or(full_url)
-            } else {
-              full_url
-            };
-            media.push(GroupMediaAttachment {
-              kind: kind.to_string(),
-              url: resolved_url,
-              mime_type: mime,
-              name,
-            });
-          }
+        HarkPollDecision::Complete(text, media_items) => {
+          let media = resolve_hark_media_items(client, proxy_url, cookie_header, &media_items).await;
           return ProtocolOutcome::Ok(ProtocolReply {
             text,
             media,
@@ -1184,6 +1356,7 @@ pub async fn send_and_poll_reply(
   attachments: &[DirectUploadAttachment],
   bound_thread_url: Option<&str>,
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+  checkpoint: Option<SubmissionCheckpoint<'_, bool>>,
 ) -> ProtocolOutcome<ProtocolReply> {
   if cookie_header.trim().is_empty() {
     return ProtocolOutcome::NeedsAuth("Missing Hark login cookie".to_string());
@@ -1289,6 +1462,11 @@ pub async fn send_and_poll_reply(
       send_body["attachments"] = Value::Array(uploaded_atts);
     }
 
+    if let Some(checkpoint) = checkpoint {
+      if let Err(error) = checkpoint(true).await {
+        return ProtocolOutcome::FallbackWebView(error);
+      }
+    }
     let send_resp = match client
       .post(format!("{HARK_API_BASE}/messages/send"))
       .query(&[("cid", cid.as_str())])
@@ -1301,6 +1479,13 @@ pub async fn send_and_poll_reply(
       Err(e) => return ProtocolOutcome::FallbackWebView(format!("Failed to send Hark request: {e}")),
     };
     let status = send_resp.status().as_u16();
+    if matches!(status, 400 | 401 | 403 | 404 | 422 | 429) {
+      if let Some(checkpoint) = checkpoint {
+        if let Err(error) = checkpoint(false).await {
+          return ProtocolOutcome::FallbackWebView(error);
+        }
+      }
+    }
     if status == 401 || status == 403 {
       return ProtocolOutcome::NeedsAuth("Hark login has expired".to_string());
     }
@@ -1331,6 +1516,7 @@ pub async fn send_and_poll_reply(
 
   poll_hark_reply(
     &client,
+    proxy_url,
     cookie_header,
     &cid,
     &manager_id,
@@ -1357,7 +1543,7 @@ pub async fn resolve_approval_and_resume(
   }
   let cid = conversation_id.trim();
   if cid.is_empty() {
-    return ProtocolOutcome::FallbackWebView("Hark 审批缺少会话 ID，请切回网页端处理".to_string());
+    return ProtocolOutcome::FallbackWebView("Hark approval is missing a session ID; please switch back to the web version".to_string());
   }
   let client = match build_protocol_http_client(proxy_url, 35) {
     Ok(c) => c,
@@ -1496,7 +1682,7 @@ pub async fn resolve_approval_and_resume(
   if status == 401 || status == 403 {
     return ProtocolOutcome::NeedsAuth("Hark login has expired".to_string());
   }
-  if !resp.status().is_success() {
+  if !resp.status().is_success() && !matches!(status, 404 | 409 | 410) {
     let snip: String = resp.text().await.unwrap_or_default().chars().take(160).collect();
     return ProtocolOutcome::FallbackWebView(if snip.is_empty() {
       format!("Hark approval submission returned HTTP {status}")
@@ -1525,6 +1711,7 @@ pub async fn resolve_approval_and_resume(
 
   poll_hark_reply(
     &client,
+    proxy_url,
     cookie_header,
     cid,
     &manager_id,
@@ -1598,8 +1785,8 @@ fn evaluate_hark_poll_state_inner(
 
   let best_payload = new_assistant
     .iter()
-    .filter(|m| !m.content.trim().is_empty() || !m.artifacts.is_empty())
-    .max_by_key(|m| (m.content.len(), m.artifacts.len()));
+    .filter(|m| !m.content.trim().is_empty() || !m.artifacts.is_empty() || !m.attachments.is_empty())
+    .max_by_key(|m| (m.content.len(), m.artifacts.len() + m.attachments.len()));
 
   let any_active = new_assistant.iter().any(|m| {
     let low = m.job_status.to_ascii_lowercase();
@@ -1648,7 +1835,7 @@ fn evaluate_hark_poll_state_inner(
       return Some(HarkPollDecision::Error(
         m.error
           .clone()
-          .unwrap_or_else(|| "Hark 当前操作需要授权或交互确认，请切回「网页端」处理".to_string()),
+          .unwrap_or_else(|| "This Hark action needs authorization or interactive confirmation; please switch back to the web version to handle it".to_string()),
       ));
     }
     if matches!(low.as_str(), "failed" | "error" | "cancelled") || m.error.is_some() {
@@ -1674,11 +1861,12 @@ fn evaluate_hark_poll_state_inner(
     }
 
     if !any_active {
-      let mut all_artifacts = Vec::new();
+      let mut all_media_items = Vec::new();
       for m in &new_assistant {
-        all_artifacts.extend(m.artifacts.iter().cloned());
+        all_media_items.extend(m.artifacts.iter().cloned());
+        all_media_items.extend(m.attachments.iter().cloned());
       }
-      return Some(HarkPollDecision::Complete(best.content.clone(), all_artifacts));
+      return Some(HarkPollDecision::Complete(best.content.clone(), all_media_items));
     }
   } else if any_active {
     *idle_deadline = (Instant::now() + Duration::from_secs(60)).min(hard_deadline);
@@ -1742,7 +1930,7 @@ pub fn build_hark_expo_proxy_url(auth_url: &str, region: Option<&str>) -> Result
   Ok(proxy.to_string())
 }
 
-#[cfg(any(mobile, test))]
+#[cfg(mobile)]
 pub fn parse_hark_callback_url(callback_url: &str) -> Option<crate::platform::HarkOAuthCallbackPayload> {
   let parsed = url::Url::parse(callback_url.trim()).ok()?;
   if !parsed.scheme().eq_ignore_ascii_case("hark-desktop") {
@@ -2086,6 +2274,7 @@ mod tests {
         job_status: "completed".to_string(),
         error: None,
         artifacts: Vec::new(),
+        attachments: Vec::new(),
         pending_approval: None,
       },
     );
@@ -2099,6 +2288,7 @@ mod tests {
         job_status: String::new(),
         error: None,
         artifacts: Vec::new(),
+        attachments: Vec::new(),
         pending_approval: None,
       },
     );
@@ -2137,7 +2327,7 @@ mod tests {
       &mut idle,
       hard,
     );
-    assert!(matches!(res, Some(HarkPollDecision::Error(ref msg)) if msg.contains("网页端")));
+    assert!(matches!(res, Some(HarkPollDecision::Error(ref msg)) if msg.contains("web version")));
   }
 
   #[cfg(any(desktop, test))]
@@ -2204,5 +2394,104 @@ mod tests {
     assert_eq!(detail.extra_label.as_deref(), Some("每月上限"));
     assert_eq!(detail.extra_value.as_deref(), Some("已使用 8%"));
     assert_eq!(detail.extra_used_percent, Some(8));
+  }
+
+  #[test]
+  fn hark_snapshot_and_patch_extracts_attachments_with_s3_key() {
+    let mut map = HashMap::new();
+    let snap = serde_json::json!({
+      "type": "snapshot",
+      "data": {
+        "messages": [{
+          "id": "a1",
+          "role": "assistant",
+          "content": "",
+          "isStreaming": true,
+          "jobStatus": "running"
+        }]
+      }
+    })
+    .to_string();
+    apply_hark_frame(&snap, &mut map);
+
+    let patch = serde_json::json!({
+      "type": "patches",
+      "data": [{
+        "op": "message_update",
+        "id": "a1",
+        "fields": {
+          "content": "画好了：热带雨林",
+          "isStreaming": false,
+          "jobStatus": "completed",
+          "attachments": [{
+            "s3Key": "gen/rainforest_01.png",
+            "name": "rainforest.png",
+            "mediaType": "image/png"
+          }]
+        }
+      }]
+    })
+    .to_string();
+    apply_hark_frame(&patch, &mut map);
+    let m = map.get("a1").unwrap();
+    assert_eq!(m.attachments.len(), 1);
+    assert_eq!(m.attachments[0]["s3Key"], "gen/rainforest_01.png");
+
+    let mut emitted = String::new();
+    let hard = Instant::now() + Duration::from_secs(60);
+    let mut idle = hard;
+    let res = evaluate_hark_poll_state(
+      &map,
+      &HashSet::new(),
+      &mut emitted,
+      &None,
+      &mut idle,
+      hard,
+    );
+    match res {
+      Some(HarkPollDecision::Complete(txt, items)) => {
+        assert_eq!(txt, "画好了：热带雨林");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["s3Key"], "gen/rainforest_01.png");
+      }
+      _ => panic!("expected Complete with attachment"),
+    }
+
+    let mut att_only = HashMap::new();
+    let add_att = serde_json::json!({
+      "type": "patches",
+      "data": [{
+        "op": "entry_add",
+        "entry": "message",
+        "id": "a2",
+        "value": {
+          "id": "a2",
+          "role": "assistant",
+          "content": "",
+          "isStreaming": false,
+          "jobStatus": "completed",
+          "attachments": [{ "s3Key": "gen/only.png", "mediaType": "image/png" }]
+        }
+      }]
+    })
+    .to_string();
+    apply_hark_frame(&add_att, &mut att_only);
+    let mut emitted2 = String::new();
+    let res2 = evaluate_hark_poll_state(
+      &att_only,
+      &HashSet::new(),
+      &mut emitted2,
+      &None,
+      &mut idle,
+      hard,
+    );
+    match res2 {
+      Some(HarkPollDecision::Complete(txt, items)) => {
+        assert!(txt.is_empty());
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["s3Key"], "gen/only.png");
+      }
+      _ => panic!("expected Complete for attachment-only message"),
+    }
   }
 }

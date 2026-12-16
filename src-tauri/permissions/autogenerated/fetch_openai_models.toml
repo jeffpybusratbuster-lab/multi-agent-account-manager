@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fetch-openai-models"
+description = "Enables the fetch_openai_models command without any pre-configured scope."
+commands.allow = ["fetch_openai_models"]
+
+[[permission]]
+identifier = "deny-fetch-openai-models"
+description = "Denies the fetch_openai_models command without any pre-configured scope."
+commands.deny = ["fetch_openai_models"]

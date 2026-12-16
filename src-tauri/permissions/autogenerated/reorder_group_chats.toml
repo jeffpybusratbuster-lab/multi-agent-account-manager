@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reorder-group-chats"
+description = "Enables the reorder_group_chats command without any pre-configured scope."
+commands.allow = ["reorder_group_chats"]
+
+[[permission]]
+identifier = "deny-reorder-group-chats"
+description = "Denies the reorder_group_chats command without any pre-configured scope."
+commands.deny = ["reorder_group_chats"]

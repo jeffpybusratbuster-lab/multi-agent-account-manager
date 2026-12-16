@@ -1,7 +1,8 @@
 {
   "name": "multi-agent-account-manager",
   "private": true,
-  "version": "0.5.0",
+  "version": "2.13.0",
+  "homepage": "https://diehao.ldjx7.qzz.io",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +11,8 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.12.5"
+    "@tauri-apps/api": "2.12.5",
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.5",

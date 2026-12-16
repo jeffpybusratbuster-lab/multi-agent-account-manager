@@ -1,5 +1,9 @@
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_CLOUD_BYTES = 8 * 1024 * 1024;
+const CLOUD_CHUNK_CHARS = 64 * 1024;
+const CLOUD_STORAGE_BATCH = 128;
 const HEX_ID_RE = /^[a-f0-9]{24,64}$/;
+const SLOT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 
 const BASE_HEADERS = {
@@ -33,15 +37,152 @@ function timingSafeEqualHex(a, b) {
 }
 
 export class RelayDropDO {
-  constructor(state) {
+  constructor(state, env) {
     this.state = state;
+    this.env = env;
   }
 
   async alarm() {
+    const cloudMeta = await this.state.storage.get("cloud:meta");
+    if (cloudMeta) {
+      return;
+    }
     await this.state.storage.deleteAll();
   }
 
+  async verifyCloudToken(request, storedMeta, allowUnbound) {
+    const token = (request.headers.get("x-sync-token") || "").trim();
+    if (token.length < 8 || token.length > 256) {
+      return { ok: false };
+    }
+    const gotHash = await sha256Hex(token);
+    const envToken = typeof this.env?.CLOUD_SYNC_TOKEN === "string" ? this.env.CLOUD_SYNC_TOKEN.trim() : "";
+    if (envToken) {
+      const expectedEnvHash = await sha256Hex(envToken);
+      if (!timingSafeEqualHex(gotHash, expectedEnvHash)) {
+        return { ok: false };
+      }
+      return { ok: true, tokenHash: gotHash };
+    }
+    if (!storedMeta) {
+      return allowUnbound ? { ok: true, tokenHash: gotHash } : { ok: false, notFound: true };
+    }
+    if (!timingSafeEqualHex(gotHash, storedMeta.tokenHash)) {
+      return { ok: false };
+    }
+    return { ok: true, tokenHash: gotHash };
+  }
+
+  async handleCloudRequest(request) {
+    const method = request.method;
+    const meta = await this.state.storage.get("cloud:meta");
+
+    if (method === "HEAD") {
+      if (!meta) {
+        const envCheck = await this.verifyCloudToken(request, null, true);
+        if (!envCheck.ok && typeof this.env?.CLOUD_SYNC_TOKEN === "string" && this.env.CLOUD_SYNC_TOKEN.trim()) {
+          return new Response(null, { status: 403, headers: BASE_HEADERS });
+        }
+        return new Response(null, { status: 404, headers: BASE_HEADERS });
+      }
+      const auth = await this.verifyCloudToken(request, meta, false);
+      if (!auth.ok) {
+        return new Response(null, { status: 403, headers: BASE_HEADERS });
+      }
+      return new Response(null, { status: 200, headers: BASE_HEADERS });
+    }
+
+    if (method === "GET") {
+      if (!meta) {
+        return jsonResp(404, { error: "not_found" });
+      }
+      const auth = await this.verifyCloudToken(request, meta, false);
+      if (!auth.ok) {
+        return jsonResp(403, { error: "forbidden" });
+      }
+      const keys = [];
+      for (let i = 0; i < meta.chunkCount; i += 1) {
+        keys.push(`cloud:chunk:${i}`);
+      }
+      const parts = new Array(meta.chunkCount);
+      for (let offset = 0; offset < keys.length; offset += CLOUD_STORAGE_BATCH) {
+        const batchKeys = keys.slice(offset, offset + CLOUD_STORAGE_BATCH);
+        const batchMap = await this.state.storage.get(batchKeys);
+        for (let j = 0; j < batchKeys.length; j += 1) {
+          const chunk = batchMap.get(batchKeys[j]);
+          if (typeof chunk !== "string") {
+            return jsonResp(500, { error: "corrupted_slot" });
+          }
+          parts[offset + j] = chunk;
+        }
+      }
+      return new Response(parts.join(""), { status: 200, headers: BASE_HEADERS });
+    }
+
+    if (method === "PUT") {
+      const auth = await this.verifyCloudToken(request, meta, true);
+      if (!auth.ok) {
+        return jsonResp(403, { error: "forbidden" });
+      }
+      const text = await request.text();
+      if (!text || text.trim().length === 0) {
+        return jsonResp(400, { error: "empty_body" });
+      }
+      if (new TextEncoder().encode(text).length > MAX_CLOUD_BYTES) {
+        return jsonResp(413, { error: "payload_too_large" });
+      }
+      const prevCount = meta ? meta.chunkCount : 0;
+      const nextChunks = [];
+      for (let offset = 0; offset < text.length; offset += CLOUD_CHUNK_CHARS) {
+        nextChunks.push(text.slice(offset, offset + CLOUD_CHUNK_CHARS));
+      }
+      for (let offset = 0; offset < nextChunks.length; offset += CLOUD_STORAGE_BATCH) {
+        const end = Math.min(offset + CLOUD_STORAGE_BATCH, nextChunks.length);
+        const batchObj = {};
+        for (let i = offset; i < end; i += 1) {
+          batchObj[`cloud:chunk:${i}`] = nextChunks[i];
+        }
+        await this.state.storage.put(batchObj);
+      }
+      if (prevCount > nextChunks.length) {
+        const delKeys = [];
+        for (let i = nextChunks.length; i < prevCount; i += 1) {
+          delKeys.push(`cloud:chunk:${i}`);
+        }
+        for (let offset = 0; offset < delKeys.length; offset += CLOUD_STORAGE_BATCH) {
+          await this.state.storage.delete(delKeys.slice(offset, offset + CLOUD_STORAGE_BATCH));
+        }
+      }
+      await this.state.storage.put("cloud:meta", {
+        tokenHash: auth.tokenHash,
+        chunkCount: nextChunks.length,
+        updatedAtMs: Date.now(),
+      });
+      await this.state.storage.deleteAlarm();
+      return jsonResp(200, { ok: true, updatedAtMs: Date.now() });
+    }
+
+    if (method === "DELETE") {
+      if (!meta) {
+        return jsonResp(404, { error: "not_found" });
+      }
+      const auth = await this.verifyCloudToken(request, meta, false);
+      if (!auth.ok) {
+        return jsonResp(403, { error: "forbidden" });
+      }
+      await this.state.storage.deleteAll();
+      await this.state.storage.deleteAlarm();
+      return jsonResp(200, { deleted: true });
+    }
+
+    return jsonResp(405, { error: "method_not_allowed" });
+  }
+
   async fetch(request) {
+    const reqUrl = new URL(request.url);
+    if (reqUrl.pathname === "/cloud") {
+      return this.handleCloudRequest(request);
+    }
     const method = request.method;
     if (method === "POST") {
       const existing = await this.state.storage.get("drop");
@@ -178,6 +319,42 @@ export default {
           ttlSecs,
           maxDownloads,
         }),
+      });
+    }
+
+    if (
+      path.startsWith("/v1/cloud/") &&
+      (request.method === "HEAD" ||
+        request.method === "GET" ||
+        request.method === "PUT" ||
+        request.method === "DELETE")
+    ) {
+      const slot = path.slice("/v1/cloud/".length);
+      if (!SLOT_ID_RE.test(slot)) {
+        return jsonResp(400, { error: "invalid_slot" });
+      }
+      const token = (request.headers.get("x-sync-token") || "").trim();
+      if (token.length < 8 || token.length > 256) {
+        return jsonResp(403, { error: "forbidden" });
+      }
+      const stub = env.RELAY_DROPS.get(env.RELAY_DROPS.idFromName(`cloud:${slot}`));
+      const fwdHeaders = { "x-sync-token": token };
+      let fwdBody;
+      if (request.method === "PUT") {
+        const contentLen = Number(request.headers.get("content-length") || "0");
+        if (contentLen > MAX_CLOUD_BYTES) {
+          return jsonResp(413, { error: "payload_too_large" });
+        }
+        fwdBody = await request.text();
+        if (new TextEncoder().encode(fwdBody).length > MAX_CLOUD_BYTES) {
+          return jsonResp(413, { error: "payload_too_large" });
+        }
+        fwdHeaders["Content-Type"] = "application/json; charset=utf-8";
+      }
+      return stub.fetch("https://relay.internal/cloud", {
+        method: request.method,
+        headers: fwdHeaders,
+        body: fwdBody,
       });
     }
 

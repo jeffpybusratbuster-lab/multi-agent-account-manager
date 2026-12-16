@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resolve-desktop-approval"
+description = "Enables the resolve_desktop_approval command without any pre-configured scope."
+commands.allow = ["resolve_desktop_approval"]
+
+[[permission]]
+identifier = "deny-resolve-desktop-approval"
+description = "Denies the resolve_desktop_approval command without any pre-configured scope."
+commands.deny = ["resolve_desktop_approval"]

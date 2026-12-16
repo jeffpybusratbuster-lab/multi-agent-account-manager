@@ -28,20 +28,14 @@ fi
 mkdir -p "$LIB_DST_DIR"
 cp -f "$LIB_SRC" "$LIB_DST_DIR/libapp.a"
 
-HAS_IOS_RUNTIME=0
-if xcrun simctl list runtimes 2>/dev/null | grep -qi 'iOS'; then
-  HAS_IOS_RUNTIME=1
-fi
-
-python3 - "$ROOT_DIR/src-tauri/gen/apple/project.yml" "$HAS_IOS_RUNTIME" "$ROOT_DIR/src-tauri/tauri.conf.json" <<'PY'
+python3 - "$ROOT_DIR/src-tauri/gen/apple/project.yml" "$ROOT_DIR/src-tauri/tauri.conf.json" <<'PY'
 import json
 import pathlib
 import re
 import sys
 
 path = pathlib.Path(sys.argv[1])
-has_runtime = sys.argv[2] == "1"
-app_version = json.loads(pathlib.Path(sys.argv[3]).read_text(encoding="utf-8"))["version"]
+app_version = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))["version"]
 text = path.read_text(encoding="utf-8")
 orig = text
 
@@ -64,6 +58,12 @@ if "- sdk: AVFoundation.framework" not in text:
     anchor = "      - sdk: Network.framework\n"
     if anchor in text:
         text = text.replace(anchor, anchor + "      - sdk: AVFoundation.framework\n", 1)
+for sdk_dep in ("CoreFoundation.framework", "SystemConfiguration.framework", "libresolv.tbd"):
+    dep_line = f"- sdk: {sdk_dep}"
+    if dep_line not in text:
+        anchor = "      - sdk: AVFoundation.framework\n"
+        if anchor in text:
+            text = text.replace(anchor, f"{anchor}      {dep_line}\n", 1)
 
 text = text.replace("      PRODUCT_NAME: 叠号\n", "      PRODUCT_NAME: AccountManager\n")
 if "        CFBundleDisplayName:" not in text:
@@ -72,6 +72,10 @@ if "        CFBundleDisplayName:" not in text:
         "        CFBundleDisplayName: 叠号\n        LSRequiresIPhoneOS: true\n",
         1,
     )
+for key in ("LSSupportsOpeningDocumentsInPlace", "UIFileSharingEnabled"):
+    if f"        {key}:" not in text:
+        anchor = "        LSRequiresIPhoneOS: true\n"
+        text = text.replace(anchor, f"{anchor}        {key}: true\n", 1)
 if "        NSLocalNetworkUsageDescription:" not in text:
     text = text.replace(
         "        LSRequiresIPhoneOS: true\n",
@@ -118,18 +122,11 @@ icons_block = (
     "              - AppIcon83.5x83.5\n"
 )
 
-if has_runtime:
-    if "      - path: Assets.xcassets\n" not in text:
-        sources_anchor = "      - path: Sources\n"
-        if sources_anchor in text:
-            text = text.replace(sources_anchor, sources_anchor + "      - path: Assets.xcassets\n", 1)
-    text = text.replace(icons_block, "")
-else:
-    text = text.replace("      - path: Assets.xcassets\n", "")
-    if "CFBundleIcons:" not in text:
-        launch_anchor = "        UILaunchScreen: {}\n"
-        if launch_anchor in text:
-            text = text.replace(launch_anchor, launch_anchor + icons_block, 1)
+text = text.replace("      - path: Assets.xcassets\n", "")
+if "CFBundleIcons:" not in text:
+    launch_anchor = "        UILaunchScreen: {}\n"
+    if launch_anchor in text:
+        text = text.replace(launch_anchor, launch_anchor + icons_block, 1)
 
 if text != orig:
     path.write_text(text, encoding="utf-8")
@@ -173,12 +170,19 @@ if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
   exit 1
 fi
 
-if [ "$HAS_IOS_RUNTIME" = "0" ]; then
-  ICON_SRC_DIR="$ROOT_DIR/src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset"
-  cp -f "$ICON_SRC_DIR/AppIcon-60x60@2x.png" "$APP_PATH/AppIcon60x60@2x.png"
-  cp -f "$ICON_SRC_DIR/AppIcon-60x60@3x.png" "$APP_PATH/AppIcon60x60@3x.png"
-  cp -f "$ICON_SRC_DIR/AppIcon-76x76@2x.png" "$APP_PATH/AppIcon76x76@2x~ipad.png"
-  cp -f "$ICON_SRC_DIR/AppIcon-83.5x83.5@2x.png" "$APP_PATH/AppIcon83.5x83.5@2x~ipad.png"
+ICON_SRC_DIR="$ROOT_DIR/src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset"
+cp -f "$ICON_SRC_DIR/AppIcon-60x60@2x.png" "$APP_PATH/AppIcon60x60@2x.png"
+cp -f "$ICON_SRC_DIR/AppIcon-60x60@3x.png" "$APP_PATH/AppIcon60x60@3x.png"
+cp -f "$ICON_SRC_DIR/AppIcon-76x76@2x.png" "$APP_PATH/AppIcon76x76@2x~ipad.png"
+cp -f "$ICON_SRC_DIR/AppIcon-83.5x83.5@2x.png" "$APP_PATH/AppIcon83.5x83.5@2x~ipad.png"
+
+if [ ! -f "$APP_PATH/Assets.car" ] && [ ! -f "$APP_PATH/AppIcon60x60@2x.png" ]; then
+  echo "构建产物缺少 AppIcon（未生成 Assets.car 且无兜底 PNG）" >&2
+  exit 1
+fi
+if ! plutil -p "$APP_PATH/Info.plist" | grep -q "CFBundleIcons"; then
+  echo "构建产物 Info.plist 缺少 CFBundleIcons" >&2
+  exit 1
 fi
 
 mkdir -p "$PAYLOAD_DIR"
