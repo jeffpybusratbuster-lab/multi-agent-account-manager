@@ -1575,6 +1575,44 @@ pub struct DirectChatTopic {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PromptTemplate {
+  pub id: String,
+  pub shortcut: String,
+  pub title: String,
+  pub content: String,
+}
+
+pub fn default_prompt_templates() -> Vec<PromptTemplate> {
+  vec![
+    PromptTemplate {
+      id: "builtin-sum".to_string(),
+      shortcut: "sum".to_string(),
+      title: "Ringkasan poin utama".to_string(),
+      content: "Ringkas isi di atas dalam poin-poin yang rapi: kesimpulan utama, data penting, dan hal yang perlu ditindaklanjuti:\n".to_string(),
+    },
+    PromptTemplate {
+      id: "builtin-tr".to_string(),
+      shortcut: "tr".to_string(),
+      title: "Terjemahan Indonesia-Inggris".to_string(),
+      content: "Terjemahkan teks berikut secara natural dan akurat ke Bahasa Indonesia (kalau aslinya sudah Indonesia, terjemahkan ke Inggris yang natural), pertahankan istilah teknisnya:\n".to_string(),
+    },
+    PromptTemplate {
+      id: "builtin-code".to_string(),
+      shortcut: "code".to_string(),
+      title: "Review dan perbaiki kode".to_string(),
+      content: "Periksa kode atau pesan error berikut, tunjukkan potensi bug dan masalah performa, lalu berikan perbaikan yang langsung bisa dijalankan:\n".to_string(),
+    },
+    PromptTemplate {
+      id: "builtin-polish".to_string(),
+      shortcut: "polish".to_string(),
+      title: "Rapikan tulisan".to_string(),
+      content: "Rapikan tulisan berikut tanpa mengubah maknanya, buat lebih ringkas, profesional, dan poin utamanya menonjol:\n".to_string(),
+    },
+  ]
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CustomProviderRecord {
   pub id: String,
   pub name: String,
@@ -1694,6 +1732,8 @@ pub struct AccountsStoreFile {
   pub proxy_pools: Vec<ProxyPool>,
   #[serde(default)]
   pub custom_providers: Vec<CustomProviderRecord>,
+  #[serde(default = "default_prompt_templates")]
+  pub prompt_templates: Vec<PromptTemplate>,
   #[serde(default)]
   pub notes: Vec<NoteRecord>,
   #[serde(default)]
