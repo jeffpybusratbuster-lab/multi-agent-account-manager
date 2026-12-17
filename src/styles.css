@@ -16314,3 +16314,26 @@ body.wx-split-dragging {
   background: #e3eeff;
   color: #0b5bd3;
 }
+
+/* Wasis v2.13.1: v2.12 rail restored; footer carries the new-feature
+   entries (brain/account/command), so let it scroll on short windows
+   instead of clipping, and mark the active brain button. */
+.wx-desktop .wx-left-rail .wx-rail-nav {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.wx-desktop .wx-left-rail .wx-rail-nav::-webkit-scrollbar {
+  display: none;
+}
+.wx-desktop .wx-left-rail .wx-rail-footer {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.wx-desktop .wx-left-rail .wx-rail-footer::-webkit-scrollbar {
+  display: none;
+}
+.wx-rail-util-btn.active {
+  color: var(--wx-rail-active);
+  background: var(--wx-rail-hover);
+}

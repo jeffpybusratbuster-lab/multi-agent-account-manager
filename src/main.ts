@@ -1892,6 +1892,8 @@ const ICON_SEARCH = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none"
 const ICON_CAMERA = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
 const ICON_EXPORT = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
 const ICON_CONTACTS = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+const ICON_CONTACTS_RAIL = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+const ICON_POOL_RAIL = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8"/><path d="M3.6 15h16.8"/><path d="M11.5 3a15 15 0 0 0 0 18"/><path d="M12.5 3a15 15 0 0 1 0 18"/></svg>`;
 const ICON_ME = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>`;
 const ICON_PLUS = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
 const ICON_GRIP_SIX = `<svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.3"/><circle cx="10.5" cy="3.5" r="1.3"/><circle cx="5.5" cy="8" r="1.3"/><circle cx="10.5" cy="8" r="1.3"/><circle cx="5.5" cy="12.5" r="1.3"/><circle cx="10.5" cy="12.5" r="1.3"/></svg>`;
@@ -2719,7 +2721,7 @@ function attachDesktopStageResizeObserver(): void {
     return;
   }
   const stageEl =
-    document.querySelector<HTMLElement>(".wx-workspace-body > .wx-stage") ??
+    document.querySelector<HTMLElement>(".desktop-shell > .wx-stage") ??
     document.querySelector<HTMLElement>(".glass-split-stage > .wx-stage") ??
     document.querySelector<HTMLElement>(".wx-stage");
   if (!stageEl) {
@@ -2744,7 +2746,7 @@ function saveDesktopSidebarLayout(): void {
 }
 
 function getEffectiveRailWidth(): number {
-  return desktopSidebarLayout.railVisible ? 62 : 0;
+  return desktopSidebarLayout.railVisible ? desktopSidebarLayout.railWidth : 0;
 }
 
 function getEffectiveListWidth(): number {
@@ -2819,7 +2821,7 @@ function syncDesktopLeftPaneWidthToBackend(immediate = false): void {
     desktopBackendWidthRaf = null;
     if (!snapshot || isMobilePlatform(snapshot.platform)) return;
     const stageEl =
-      document.querySelector<HTMLElement>(".wx-workspace-body > .wx-stage") ??
+      document.querySelector<HTMLElement>(".desktop-shell > .wx-stage") ??
       document.querySelector<HTMLElement>(".glass-split-stage > .wx-stage") ??
       document.querySelector<HTMLElement>(".wx-stage");
     const headerEl =
@@ -4120,151 +4122,114 @@ function getCloudSyncIndicator(state: ManagerSnapshot): {
   return null;
 }
 
+// Wasis v2.13.1: restore the v2.12 WA-style left rail (brand, labelled
+// nav, labelled footer). New v0.9.0 features stay reachable from here:
+// notes in the nav, brain / account / command palette in the footer,
+// extension tabs appended to the nav.
 function renderDesktopLeftRail(state: ManagerSnapshot): string {
+  const enabledProviders = new Set(state.providers.filter((p) => p.enabled).map((p) => p.id));
+  const anyGroupNeedsAuth = state.groupChats.some(groupHasNeedsAuth);
+  const needsAuthCount = state.accounts.filter(
+    (a) =>
+      enabledProviders.has(a.providerId) &&
+      (a.authState === "logged_out" || Boolean(findAccountPageError(state, a)))
+  ).length;
   const unreadTotal = totalUnreadCount();
-
-  const allAiPills = buildAllChatPlatformFilterPills(state);
-  const aiPills = buildChatPlatformFilterPills(state);
-  const effectiveAiFilter = resolveEffectiveChatFilter(aiPills);
-
+  const badgeCount = unreadTotal > 0 ? unreadTotal : (anyGroupNeedsAuth ? 1 : 0) + needsAuthCount;
   const extCtx = buildDesktopExtensionContext(state);
-  const splitActive = isDesktopSplitWorkspaceActive();
-  const railExtTab = getDesktopExtensionTabs().find(
-    (tab) => typeof tab.renderRailItems === "function"
-  );
-  const showingExtRail = Boolean(!splitActive && railExtTab && desktopTab === railExtTab.id);
-
-  const navAriaLabel = showingExtRail
-    ? railExtTab!.railAriaLabel?.(extCtx) || railExtTab!.label(extCtx)
-    : t("AI 助手子分类");
-  type DockNavEntry = { html: string; hasAlert: boolean };
-  const dockEntries: DockNavEntry[] = showingExtRail
-    ? (railExtTab!.renderRailItems?.(extCtx) ?? []).map((item) => ({
-        html: item.html,
-        hasAlert: Boolean(item.hasAlert),
-      }))
-    : aiPills.map((p) => {
-    const active = desktopTab === "chats" && effectiveAiFilter === p.id;
-    const prov =
-      p.id !== "all" && p.id !== "group" && p.id !== "external"
-        ? state.providers.find((x) => x.id === p.id)
-        : undefined;
-    const unsupported = Boolean(prov && isUnsupportedProvider(prov));
-    const baseTip = p.count > 0 ? `${p.label} (${p.count})` : p.label;
-    const tip = unsupported ? `${baseTip} · ${t("暂未支持")}` : baseTip;
-    let iconInner = "";
-    if (p.id === "all") {
-      iconInner = `
-        ${ICON_CHAT_BUBBLE}
-        ${unreadTotal > 0 ? `<span class="wx-badge-dot">${unreadTotal > 99 ? "99+" : unreadTotal}</span>` : ""}
-      `;
-    } else if (p.id === "group") {
-      iconInner = `
-        ${ICON_GROUP}
-        ${p.hasUnread ? `<span class="lg-dock-dot unread" aria-hidden="true"></span>` : p.hasAlert ? `<span class="lg-dock-dot alert" aria-hidden="true"></span>` : ""}
-      `;
-    } else if (p.id === "external") {
-      iconInner = `
-        <span class="lg-dock-app-tile ext-api">API</span>
-        ${p.hasUnread ? `<span class="lg-dock-dot unread" aria-hidden="true"></span>` : p.hasAlert ? `<span class="lg-dock-dot alert" aria-hidden="true"></span>` : ""}
-      `;
-    } else {
-      const logoHtml = prov
-        ? renderProviderLogo(prov, "lg-dock-provider-logo")
-        : `<span class="lg-dock-provider-fallback">${escapeHtml(Array.from(p.label.trim())[0] ?? "A")}</span>`;
-      iconInner = `
-        <span class="lg-dock-app-tile ai-prov ${unsupported ? "is-unsupported" : ""}">${logoHtml}</span>
-        ${p.hasUnread ? `<span class="lg-dock-dot unread" aria-hidden="true"></span>` : p.hasAlert ? `<span class="lg-dock-dot alert" aria-hidden="true"></span>` : ""}
-      `;
-    }
-    return {
-      hasAlert: Boolean(p.hasUnread || p.hasAlert || (p.id === "all" && unreadTotal > 0)),
-      html: `
-        <button class="wx-rail-btn ${active ? "active" : ""} ${unsupported ? "is-unsupported" : ""}" data-chat-filter="${escapeHtml(p.id)}" title="${escapeHtml(tip)}" type="button" ${unsupported ? `disabled aria-disabled="true"` : ""}>
-          <span class="wx-rail-icon">${iconInner}</span>
-        </button>
-      `,
-    };
-  });
-
-  const aiDomainIconSvg = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 3v3M20.5 4.5h-3"/></svg>`;
-  const extDomainIconSvg =
-    railExtTab?.railIconSvg ||
-    `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/></svg>`;
-  const domainSwitchHtml =
-    railExtTab && !splitActive
-      ? `
-      <div class="lg-dock-domain-switch" role="tablist" aria-label="${tHtml("工作区切换")}">
-        <button class="lg-dock-domain-btn ${!showingExtRail ? "active" : ""}" data-dock-domain="ai" title="${tHtml("AI 助手")}" aria-label="${tHtml("AI 助手")}" type="button">${aiDomainIconSvg}</button>
-        <button class="lg-dock-domain-btn ${showingExtRail ? "active" : ""}" data-dock-domain="${escapeHtml(railExtTab.id)}" title="${escapeHtml(railExtTab.label(extCtx))}" aria-label="${escapeHtml(railExtTab.label(extCtx))}" type="button">${extDomainIconSvg}</button>
-      </div>
-    `
-      : "";
-
-  const availNavH = computeDockNavAvailableHeight(".wx-left-rail.lg-dock-rail");
-  const maxFitDirect = Math.max(2, Math.floor((availNavH + 6) / 48));
-  let visibleEntries = dockEntries;
-  let pagerHtml = "";
-  if (dockEntries.length > maxFitDirect) {
-    const pageSize = Math.max(2, Math.floor((availNavH - 36 + 6) / 48));
-    const totalPages = Math.max(1, Math.ceil(dockEntries.length / pageSize));
-    const curPage = Math.max(0, Math.min(totalPages - 1, desktopRailAiPage));
-    desktopRailAiPage = curPage;
-    const start = curPage * pageSize;
-    const end = start + pageSize;
-    visibleEntries = dockEntries.slice(start, end);
-    const otherPageHasAlert = dockEntries.some(
-      (entry, idx) => (idx < start || idx >= end) && entry.hasAlert
-    );
-    const isLastPage = curPage >= totalPages - 1;
-    const chevronSvg = isLastPage
-      ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>`
-      : `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
-    pagerHtml = `
-      <button id="dock-rail-pager-btn" class="lg-dock-pager-btn" data-dock-pager-total="${totalPages}" title="${tHtml("切换平台页（第 {0}/{1} 页，点击翻页）", curPage + 1, totalPages)}" type="button">
-        ${chevronSvg}
-        <span class="lg-dock-pager-text">${curPage + 1}/${totalPages}</span>
-        ${otherPageHasAlert ? `<span class="lg-dock-dot unread" aria-hidden="true"></span>` : ""}
-      </button>
-    `;
-  } else {
-    desktopRailAiPage = 0;
-  }
-  const navItemsHtml = visibleEntries.map((e) => e.html).join("");
+  const extTabsHtml = getDesktopExtensionTabs()
+    .map(
+      (tab) => `
+        <button class="wx-rail-btn ${desktopTab === tab.id ? "active" : ""}" data-desktop-tab="${escapeHtml(tab.id)}" title="${escapeHtml(tab.label(extCtx))}" type="button">
+          <span class="wx-rail-icon">${tab.railIconSvg || ICON_GROUP}</span>
+          <span class="wx-rail-label">${escapeHtml(tab.railLabel?.(extCtx) ?? tab.label(extCtx))}</span>
+        </button>`
+    )
+    .join("");
+  const splitExtTab = findSplitExtensionTab();
+  const nextSplitMode =
+    desktopSplitViewMode === "both" ? "left" : desktopSplitViewMode === "left" ? "right" : "both";
+  const acct = state.cloudAccount;
+  const loggedIn = Boolean(acct?.loggedIn);
+  const acctName = acct?.username?.trim() || "";
 
   return `
-    <aside class="wx-rail wx-left-rail lg-dock-rail" data-wx-drag="1">
-      ${domainSwitchHtml}
-      <nav class="wx-rail-nav" aria-label="${escapeHtml(navAriaLabel)}">
-        ${navItemsHtml}
+    <aside class="wx-rail wx-left-rail" data-wx-drag="1">
+      <div class="wx-rail-drag-spacer" data-wx-drag="1"></div>
+      <div class="wx-rail-brand" data-wx-drag="1" title="${tHtml("叠号 · AI 助手多账号工作台")}">
+        ${renderAppLogoSvg("wx-rail-brand-img")}
+      </div>
+      <nav class="wx-rail-nav" aria-label="${tHtml("主导航")}">
+        <button class="wx-rail-btn ${desktopTab === "chats" ? "active" : ""}" data-desktop-tab="chats" title="${tHtml("消息与对话")}" type="button">
+          <span class="wx-rail-icon">
+            ${ICON_CHAT_BUBBLE}
+            ${badgeCount > 0 ? `<span class="wx-badge-dot">${badgeCount > 99 ? "99+" : badgeCount}</span>` : ""}
+          </span>
+          <span class="wx-rail-label">${tHtml("消息")}</span>
+        </button>
+        <button class="wx-rail-btn ${desktopTab === "contacts" ? "active" : ""}" data-desktop-tab="contacts" title="${tHtml("通讯录（AI 平台与账号）")}" type="button">
+          <span class="wx-rail-icon">${ICON_CONTACTS_RAIL}</span>
+          <span class="wx-rail-label">${tHtml("通讯录")}</span>
+        </button>
+        <button class="wx-rail-btn ${desktopTab === "pools" ? "active" : ""}" data-desktop-tab="pools" title="${tHtml("代理池路由")}" type="button">
+          <span class="wx-rail-icon">${ICON_POOL_RAIL}</span>
+          <span class="wx-rail-label">${tHtml("代理池")}</span>
+        </button>
+        <button class="wx-rail-btn ${desktopTab === "notes" ? "active" : ""}" data-desktop-tab="notes" title="${tHtml("笔记本")}" type="button">
+          <span class="wx-rail-icon">${ICON_NOTEBOOK_SM}</span>
+          <span class="wx-rail-label">${tHtml("笔记本")}</span>
+        </button>
+        ${extTabsHtml}
       </nav>
-      ${pagerHtml}
       <div class="wx-rail-footer">
         <button id="rail-brain-btn" class="wx-rail-util-btn ${modal.kind === "brain" ? "active" : ""}" title="${tHtml("内置大脑 · 接入第三方模型与控制电脑")}" type="button">
           <span class="wx-rail-icon">
             ${ICON_BRAIN}
             ${state.settings.computerUse?.enabled ? `<span class="brain-rail-dot" aria-hidden="true"></span>` : ""}
           </span>
+          <span>${tHtml("大脑")}</span>
+        </button>
+        <button id="open-account-btn" class="wx-rail-util-btn" title="${loggedIn ? tHtml("管理叠号账号：{0}", acctName) : tHtml("登录或注册叠号账号")}" type="button">
+          ${ICON_ME}
+          <span>${loggedIn ? escapeHtml(acctName || t("登录")) : tHtml("登录")}</span>
+        </button>
+        <button id="glass-cmd-palette-btn" class="wx-rail-util-btn" title="${tHtml("打开快速命令与搜索")}" type="button">
+          ${ICON_SEARCH}
+          <span>${tHtml("命令")}</span>
         </button>
         ${
-          allAiPills.length > 2
-            ? `<button id="chat-filter-config-btn" class="wx-rail-util-btn" title="${tHtml("自定义分类显示与排序")}" type="button">
-                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          splitExtTab
+            ? `<button class="wx-rail-util-btn" data-split-view-mode="${nextSplitMode}" title="${tHtml("分屏布局")}" type="button">
+                 ${ICON_GROUP}
+                 <span>${tHtml("分屏")}</span>
                </button>`
             : ""
         }
+        <button id="sync-btn" class="wx-rail-util-btn" title="${tHtml("跨设备多端加密同步")}" type="button">
+          ${ICON_SYNC}
+          <span>${tHtml("同步")}</span>
+        </button>
+        <button id="theme-toggle-btn" class="wx-rail-util-btn" title="${tHtml("外观主题：{0}（点击切换）", themeLabel(themeMode))}" type="button">
+          ${themeIcon(themeMode)}
+          <span>${themeLabel(themeMode)}</span>
+        </button>
+        <button id="check-update-btn" class="wx-rail-util-btn ${updateState.result?.hasUpdate ? "has-update" : ""}" title="${updateState.result?.hasUpdate ? t("发现新版本 v{0}（点击更新）", escapeHtml(updateState.result.latestVersion)) : t("检查更新")}" type="button">
+          ${ICON_UPDATE}
+          <span>${updateState.result?.hasUpdate ? t("新版") : t("更新")}</span>
+          ${updateState.result?.hasUpdate ? `<span class="update-dot" aria-hidden="true"></span>` : ""}
+        </button>
         <button id="community-btn" class="wx-rail-util-btn" title="${tHtml("加入 AI 交流群 · QQ 1134249277")}" type="button">
           ${ICON_COMMUNITY}
-        </button>
-        <button id="sponsor-btn" class="wx-rail-util-btn" title="${tHtml("Token 赞助 · 支持项目持续维护")}" type="button">
-          ${ICON_SPONSOR}
+          <span>${tHtml("交流群")}</span>
         </button>
         <button id="settings-btn" class="wx-rail-util-btn ${state.globalShortcutError || updateState.result?.hasUpdate ? "has-warn" : ""}" title="${state.globalShortcutError ? escapeHtml(state.globalShortcutError) : t("设置与外观")}" type="button">
           ${ICON_SETTINGS}
+          <span>${tHtml("设置")}</span>
           ${state.globalShortcutError || updateState.result?.hasUpdate ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}
         </button>
       </div>
     </aside>
+    <div id="wx-rail-resizer" class="wx-col-resizer wx-rail-resizer" title="${tHtml("拖拽缩放导航栏宽度（双击恢复默认，拖至最左收起）")}"></div>
   `;
 }
 
@@ -4362,80 +4327,19 @@ function renderDesktopSplitSocialListCol(
   `;
 }
 
-function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
-  const isMac = state.platform === "macos";
-  const kbdText = isMac ? "⌘K" : "Ctrl K";
-  const syncInd = getCloudSyncIndicator(state);
-  const remoteCount = (state.remoteHosts ?? []).length;
-  const winControls = renderWindowsCaptionControls(state.platform);
-
-  const extCtx = buildDesktopExtensionContext(state);
-  const extTabs = getDesktopExtensionTabs();
-  const splitExtTab = findSplitExtensionTab();
-  const activeExtTab = findDesktopExtensionTab(desktopTab);
-  const splitModeControlHtml = !splitExtTab || activeExtTab?.fullWidthStage
-    ? ""
-    : desktopTab === splitExtTab.id
-      ? `<button class="lg-topbar-chip" data-split-view-mode="both" title="${tHtml("回到左右分屏")}" type="button">${tHtml("分屏")}</button>`
-      : `
-        <div class="glass-seg-pill wx-split-mode-seg" role="group" aria-label="${tHtml("分屏布局")}">
-          <button class="glass-seg-btn ${desktopSplitViewMode === "left" ? "active" : ""}" data-split-view-mode="left" title="${tHtml("仅看左侧 AI（收起右侧）")}" type="button">${tHtml("助手")}</button>
-          <button class="glass-seg-btn ${desktopSplitViewMode === "both" ? "active" : ""}" data-split-view-mode="both" title="${tHtml("左右分屏并行")}" type="button">${tHtml("分屏")}</button>
-          <button class="glass-seg-btn ${desktopSplitViewMode === "right" ? "active" : ""}" data-split-view-mode="right" title="${tHtml("仅看右侧内容（收起左侧）")}" type="button">${escapeHtml(splitExtTab.railLabel?.(extCtx) ?? splitExtTab.label(extCtx))}</button>
-        </div>
-      `;
-  const extTabsHtml = extTabs
-    .map(
-      (tab) =>
-        `<button class="lg-topbar-chip ${desktopTab === tab.id ? "active" : ""}" data-desktop-tab="${escapeHtml(tab.id)}" type="button">${escapeHtml(tab.label(extCtx))}</button>`
-    )
-    .join("");
-
-  return `
-    <header class="glass-topbar" data-wx-drag="1">
-      <div class="glass-topbar-left" data-wx-drag="1">
-        ${renderAppLogoSvg("glass-topbar-brand-img")}
-        <span class="glass-topbar-title">${tHtml("叠号")}</span>
-        <div class="lg-topbar-nav-chips">
-          <button class="lg-topbar-chip ${desktopTab === "contacts" ? "active" : ""}" data-desktop-tab="contacts" type="button">${tHtml("通讯录")}</button>
-          <button class="lg-topbar-chip ${desktopTab === "pools" ? "active" : ""}" data-desktop-tab="pools" type="button">${tHtml("代理池")}</button>
-          <button class="lg-topbar-chip ${desktopTab === "notes" ? "active" : ""}" data-desktop-tab="notes" type="button">${tHtml("笔记本")}</button>
-          ${extTabsHtml}
-          ${splitModeControlHtml}
-        </div>
-        ${remoteCount > 0 ? `<span class="wx-stage-route-pill">💻 ${remoteCount}</span>` : ""}
-      </div>
-      <div class="glass-topbar-right">
-        <button id="glass-cmd-palette-btn" class="glass-cmd-pill" title="${tHtml("打开快速命令与搜索")}" type="button">
-          <span>${tHtml("命令")}</span>
-          <span class="glass-cmd-kbd">${kbdText}</span>
-        </button>
-        <div class="glass-seg-pill" data-lg-lens="theme-seg" role="group" aria-label="${tHtml("主题切换")}">
-          <button class="glass-seg-btn icon-pill ${themeMode === "light" ? "active" : ""}" data-appearance-theme="light" title="${tHtml("白天")}" type="button">${ICON_THEME_LIGHT}</button>
-          <button class="glass-seg-btn icon-pill ${themeMode === "dark" ? "active" : ""}" data-appearance-theme="dark" title="${tHtml("夜晚")}" type="button">${ICON_THEME_DARK}</button>
-          <button class="glass-seg-btn icon-pill ${themeMode === "system" ? "active" : ""}" data-appearance-theme="system" title="${tHtml("跟随系统")}" type="button">${ICON_THEME_SYSTEM}</button>
-        </div>
-        ${(() => {
-          const acct = state.cloudAccount;
-          const loggedIn = Boolean(acct?.loggedIn);
-          const acctName = acct?.username?.trim() || "";
-          const initial = acctName ? acctName[0].toUpperCase() : "U";
-          const isPro = isEffectiveAccountPro(state);
-          if (!loggedIn) {
-            return `<button id="open-account-btn" class="glass-account-pill" title="${tHtml("登录或注册叠号账号")}" type="button"><span class="glass-account-icon">${ICON_ME}</span><span>${tHtml("登录")}</span></button>`;
-          }
-          return `<button id="open-account-btn" class="glass-account-pill is-logged-in" title="${tHtml("管理叠号账号：{0}", acctName)}" type="button"><span class="glass-account-avatar">${escapeHtml(initial)}</span><span class="glass-account-name">${escapeHtml(acctName)}</span>${isPro ? `<span class="account-pro-badge">PRO</span>` : ""}</button>`;
-        })()}
-        <button id="sync-btn" class="glass-icon-pill ${syncInd?.dotClass === "online" ? "active" : ""}" title="${escapeHtml(syncInd ? syncInd.tooltip : t("多端加密同步"))}" type="button">${ICON_SYNC}</button>
-        ${updateState.result?.hasUpdate ? `<button id="check-update-btn" class="lg-topbar-chip active" title="${tHtml("发现新版本")}" type="button">${tHtml("更新")}</button>` : ""}
-        ${winControls}
-      </div>
-    </header>
-  `;
-}
-
 function renderDesktopPaneToggleGroup(): string {
-  return "";
+  return `
+    <div class="wx-pane-toggle-group" role="group" aria-label="${tHtml("侧栏折叠控制")}">
+      <button class="wx-pane-toggle-btn ${desktopSidebarLayout.railVisible ? "active" : ""}" data-toggle-desktop-pane="rail" title="${desktopSidebarLayout.railVisible ? t("收起导航与设置栏") : t("展开导航与设置栏")}" type="button">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="8.5" y1="3" x2="8.5" y2="21"/></svg>
+        <span>${tHtml("导航")}</span>
+      </button>
+      <button class="wx-pane-toggle-btn ${desktopSidebarLayout.listVisible ? "active" : ""}" data-toggle-desktop-pane="list" title="${desktopSidebarLayout.listVisible ? t("收起账号与会话列表") : t("展开账号与会话列表")}" type="button">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="11.5" y1="3" x2="11.5" y2="21"/></svg>
+        <span>${tHtml("列表")}</span>
+      </button>
+    </div>
+  `;
 }
 
 function renderDesktopQuickMenu(state: ManagerSnapshot): string {
@@ -5766,7 +5670,7 @@ function renderDesktopStageArea(
     !usesNativeDirectStage(activeAcc) &&
     !effectiveSwitchingKey(state) &&
     state.conflicts.length === 0;
-  const winControls = "";
+  const winControls = renderWindowsCaptionControls(state.platform);
 
   if (isWebViewStage && activeAcc) {
     const prov = state.providers.find((p) => p.id === activeAcc.providerId) ?? provider;
@@ -16083,28 +15987,7 @@ function render(): void {
       : null;
     root.innerHTML = `
       <div class="desktop-shell wx-desktop ${snapshot.platform === "windows" ? "is-windows" : snapshot.platform === "macos" ? "is-macos" : ""}">
-        <div class="lg-blobs" aria-hidden="true">
-          <div class="lg-blob lg-blob-1"></div>
-          <div class="lg-blob lg-blob-2"></div>
-          <div class="lg-blob lg-blob-3"></div>
-        </div>
-        <div class="wx-top-edge-drag" data-wx-drag="1" aria-hidden="true"></div>
-        ${renderDesktopTopCapsuleBar(snapshot)}
-        <div class="wx-workspace-body">
-          ${renderDesktopLeftRail(snapshot)}
-          <div class="wx-seam-toggle-slot is-left">
-            ${
-              fullWidthExtStage
-                ? ""
-                : splitLeftVisible
-                  ? `<button class="wx-seam-toggle-btn is-left ${desktopSidebarLayout.listVisible ? "active" : ""}" data-toggle-desktop-pane="list" title="${desktopSidebarLayout.listVisible ? tHtml("收起左侧列表") : tHtml("展开左侧列表")}" aria-label="${desktopSidebarLayout.listVisible ? tHtml("收起左侧列表") : tHtml("展开左侧列表")}" aria-expanded="${desktopSidebarLayout.listVisible ? "true" : "false"}" type="button">
-                       <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>
-                     </button>`
-                  : `<button class="wx-seam-toggle-btn is-left" data-expand-split-side="left" title="${tHtml("展开左侧 AI 内容")}" aria-label="${tHtml("展开左侧 AI 内容")}" aria-expanded="false" type="button">
-                       <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>
-                     </button>`
-            }
-          </div>
+        ${renderDesktopLeftRail(snapshot)}
           ${!fullWidthExtStage && splitLeftVisible ? renderDesktopMiddleColumn(snapshot, provider) : ""}
           ${splitLeftVisible ? renderDesktopStageArea(snapshot, provider, isGroupsView) : ""}
           ${
@@ -16144,7 +16027,6 @@ function render(): void {
                 })()
               : ""
           }
-        </div>
         ${renderDesktopControlFloatingBar()}
         ${renderDesktopNoticeToast(snapshot)}
         ${renderDownloadToast()}
@@ -16162,18 +16044,6 @@ function render(): void {
   if (!isMobilePlatform(snapshot.platform)) {
     if (!isLiquidPerfMode()) ensureGooFilter();
     attachLiquidLens(
-      document.querySelector<HTMLElement>(".wx-left-rail .wx-rail-nav"),
-      "rail-ai",
-      {
-        axis: "y",
-        goo: true,
-        itemSelector: ".wx-rail-btn",
-        activeSelector: ".wx-rail-btn.active",
-        iconSelector: ".wx-rail-icon",
-        onSelect: (el) => el.click(),
-      }
-    );
-    attachLiquidLens(
       document.querySelector<HTMLElement>(".wx-split-right-rail .wx-rail-nav"),
       "rail-social-split",
       {
@@ -16182,17 +16052,6 @@ function render(): void {
         itemSelector: ".wx-rail-btn",
         activeSelector: ".wx-rail-btn.active",
         iconSelector: ".wx-rail-icon",
-        onSelect: (el) => el.click(),
-      }
-    );
-    attachLiquidLens(
-      document.querySelector<HTMLElement>(".glass-seg-pill[data-lg-lens='theme-seg']"),
-      "theme-seg",
-      {
-        axis: "x",
-        goo: false,
-        itemSelector: ".glass-seg-btn",
-        activeSelector: ".glass-seg-btn.active",
         onSelect: (el) => el.click(),
       }
     );
